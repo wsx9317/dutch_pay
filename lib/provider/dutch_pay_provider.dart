@@ -22,6 +22,7 @@ class DutchPayProvider extends ChangeNotifier {
 
   final Future<SharedPreferences> _preferencesFuture;
   late final Future<void> _initialization;
+  Future<void> _pendingPersistence = Future.value();
 
   SettlementMode _mode = SettlementMode.equal;
   List<Member> _people = const [];
@@ -44,6 +45,7 @@ class DutchPayProvider extends ChangeNotifier {
   bool _isReady = false;
 
   Future<void> get ready => _initialization;
+  Future<void> persistNow() => _enqueuePersist();
   bool get isReady => _isReady;
   SettlementMode get mode => _mode;
   List<Member> get people => List.unmodifiable(_people);
@@ -368,7 +370,7 @@ class DutchPayProvider extends ChangeNotifier {
     _history = [record, ..._history];
     _resetCurrentDraft();
     notifyListeners();
-    await _persist();
+    await persistNow();
     return true;
   }
 
@@ -379,7 +381,7 @@ class DutchPayProvider extends ChangeNotifier {
 
     _resetCurrentDraft();
     notifyListeners();
-    await _persist();
+    await persistNow();
     return true;
   }
 
@@ -393,7 +395,7 @@ class DutchPayProvider extends ChangeNotifier {
     if (draft != null) {
       _applyDraft(draft);
     } else {
-      await _persist();
+      await persistNow();
     }
 
     _isReady = true;
@@ -402,7 +404,15 @@ class DutchPayProvider extends ChangeNotifier {
 
   void _notifyAndPersist() {
     notifyListeners();
-    unawaited(_persist());
+    unawaited(_enqueuePersist());
+  }
+
+  Future<void> _enqueuePersist() {
+    final nextPersistence = _pendingPersistence
+        .catchError((Object _, StackTrace __) {})
+        .then<void>((_) => _persist());
+    _pendingPersistence = nextPersistence;
+    return nextPersistence;
   }
 
   Future<void> _persist() async {
