@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../common/app_localizations.dart';
 import '../model/member.dart';
 import '../util/beverage_util.dart';
+import '../util/currency_util.dart';
 import 'section_card.dart';
 
 class DrinkOrderFormCard extends StatelessWidget {
@@ -89,6 +90,7 @@ class DrinkOrderFormCard extends StatelessWidget {
                 child: TextField(
                   controller: unitPriceController,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: const [ThousandsSeparatorInputFormatter()],
                   decoration: InputDecoration(labelText: l10n.text('unitPriceLabel')),
                 ),
               ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../common/app_localizations.dart';
 import '../model/member.dart';
+import '../util/currency_util.dart';
 import 'section_card.dart';
 
 class ExpenseFormCard extends StatelessWidget {
@@ -49,6 +50,7 @@ class ExpenseFormCard extends StatelessWidget {
           TextField(
             controller: amountController,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: const [ThousandsSeparatorInputFormatter()],
             decoration: InputDecoration(labelText: l10n.text('amountLabel')),
           ),
           const SizedBox(height: 12),

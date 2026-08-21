@@ -5,7 +5,9 @@ import '../common/app_colors.dart';
 import '../common/app_localizations.dart';
 import '../model/settlement_mode.dart';
 import '../provider/dutch_pay_provider.dart';
+import 'meeting_setup_screen.dart';
 import '../util/beverage_util.dart';
+import '../util/currency_util.dart';
 import '../util/share_util.dart';
 import '../widget/account_share_card.dart';
 import '../widget/balance_summary_card.dart';
@@ -13,17 +15,15 @@ import '../widget/current_entries_card.dart';
 import '../widget/drink_order_form_card.dart';
 import '../widget/expense_form_card.dart';
 import '../widget/people_section_card.dart';
-import '../widget/participation_rule_card.dart';
 import '../widget/round_section_card.dart';
 import '../widget/session_action_card.dart';
-import '../widget/settings_card.dart';
 import '../widget/settlement_history_card.dart';
 import '../widget/settlement_summary_card.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
-  static const String routeName = '/';
+  static const String routeName = '/meeting-detail';
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -36,7 +36,6 @@ class _HomeScreenState extends State<HomeScreen> {
   late final TextEditingController _drinkCountController;
   late final TextEditingController _drinkPriceController;
   late final TextEditingController _customBeverageController;
-  late final TextEditingController _participationFeeController;
   late final TextEditingController _holderController;
   late final TextEditingController _bankController;
   late final TextEditingController _accountController;
@@ -51,7 +50,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _drinkCountController = TextEditingController();
     _drinkPriceController = TextEditingController();
     _customBeverageController = TextEditingController();
-    _participationFeeController = TextEditingController();
     _holderController = TextEditingController();
     _bankController = TextEditingController();
     _accountController = TextEditingController();
@@ -65,7 +63,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _drinkCountController.dispose();
     _drinkPriceController.dispose();
     _customBeverageController.dispose();
-    _participationFeeController.dispose();
     _holderController.dispose();
     _bankController.dispose();
     _accountController.dispose();
@@ -96,8 +93,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.text('homeTitle')),
+        title: Text(l10n.text('detailTitle')),
         actions: [
+          IconButton(
+            onPressed: () {
+              Navigator.of(context).pushReplacementNamed(MeetingSetupScreen.routeName);
+            },
+            tooltip: l10n.text('goHomeButton'),
+            icon: const Icon(Icons.home_rounded),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: TextButton(onPressed: context.read<DutchPayProvider>().toggleLocale, child: Text(l10n.text('localeButton'))),
@@ -119,12 +123,6 @@ class _HomeScreenState extends State<HomeScreen> {
             _syncController(_holderController, provider.accountInfo.holderName);
             _syncController(_bankController, provider.accountInfo.bankName);
             _syncController(_accountController, provider.accountInfo.accountNumber);
-            _syncController(
-              _participationFeeController,
-              provider.admissionPolicy.feeAmount <= 0
-                  ? ''
-                  : provider.admissionPolicy.feeAmount.toStringAsFixed(0),
-            );
             if (isCustomBeverageType(provider.selectedBeverageType)) {
               _syncController(_customBeverageController, provider.customBeverageName);
             } else if (_customBeverageController.text.isNotEmpty) {
@@ -147,9 +145,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(l10n.text('newSettlementTitle'), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+                      Text(
+                        l10n.text('newSettlementTitle'),
+                        style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700),
+                      ),
                       const SizedBox(height: 8),
-                      Text(l10n.text('newSettlementDescription'), style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w500)),
+                      Text(
+                        l10n.format('meetingHostLabel', {'host': provider.organizerName.isEmpty ? '-' : provider.organizerName}),
+                        style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        l10n.text('newSettlementDescription'),
+                        style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w500),
+                      ),
                       const SizedBox(height: 18),
                       Row(
                         children: [
@@ -157,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(width: 12),
                           _MetricTile(label: l10n.text('expenseCountLabel'), value: provider.activeEntryCount.toString()),
                           const SizedBox(width: 12),
-                          _MetricTile(label: l10n.text('totalSpentLabel'), value: provider.totalSpent.toStringAsFixed(0)),
+                          _MetricTile(label: l10n.text('totalSpentLabel'), value: formatAmount(provider.totalSpent)),
                         ],
                       ),
                     ],
@@ -166,26 +175,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 20),
                 Text(l10n.text('inputSectionTitle'), style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
-                SettingsCard(
-                  isAlcoholMeeting: provider.isAlcoholMeeting,
-                  mode: provider.mode,
-                  onAlcoholMeetingChanged: provider.updateAlcoholMeeting,
-                  onModeChanged: provider.updateMode,
-                ),
-                const SizedBox(height: 16),
-                ParticipationRuleCard(
-                  feeController: _participationFeeController,
-                  policy: provider.admissionPolicy,
-                  people: provider.people,
-                  onEnabledChanged: provider.updateAdmissionEnabled,
-                  onFeeChanged: (value) {
-                    provider.updateAdmissionFeeAmount(
-                      double.tryParse(value.trim()) ?? 0,
-                    );
-                  },
-                  onToggleChargedMember: provider.toggleChargedMember,
-                ),
-                const SizedBox(height: 16),
                 PeopleSectionCard(
                   controller: _personController,
                   people: provider.people,
@@ -197,9 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onAddPerson: () {
                     final added = provider.addPerson(
                       _personController.text,
-                      isDrinker: provider.isAlcoholMeeting
-                          ? _newMemberIsDrinker
-                          : false,
+                      isDrinker: provider.isAlcoholMeeting ? _newMemberIsDrinker : false,
                     );
                     if (!added) {
                       final message = _personController.text.trim().isEmpty ? l10n.text('emptyPerson') : l10n.text('duplicatePerson');
@@ -231,11 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                   onNextRound: () {
                     provider.moveToNextRound();
-                    _showMessage(
-                      l10n.format('movedToNextRoundMessage', {
-                        'round': provider.currentRoundNumber.toString(),
-                      }),
-                    );
+                    _showMessage(l10n.format('movedToNextRoundMessage', {'round': provider.currentRoundNumber.toString()}));
                   },
                 ),
                 const SizedBox(height: 16),
@@ -246,7 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   selectedPayer: provider.selectedPayer,
                   onPayerChanged: provider.updateSelectedPayer,
                   onAddExpense: () {
-                    final amount = double.tryParse(_amountController.text.trim());
+                    final amount = parseAmount(_amountController.text);
                     if (_expenseTitleController.text.trim().isEmpty) {
                       _showMessage(l10n.text('emptyExpenseTitle'));
                       return;
@@ -275,11 +258,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     unitPriceController: _drinkPriceController,
                     customBeverageController: _customBeverageController,
                     people: provider.currentRoundChargeMembers,
-                    splitMembers: provider.mode == SettlementMode.drinkerAware
-                        ? provider.currentRoundDrinkers
-                        : provider.currentRoundChargeMembers,
-                    isDrinkerAware:
-                        provider.mode == SettlementMode.drinkerAware,
+                    splitMembers:
+                        provider.mode == SettlementMode.drinkerAware ? provider.currentRoundDrinkers : provider.currentRoundChargeMembers,
+                    isDrinkerAware: provider.mode == SettlementMode.drinkerAware,
                     selectedPayer: provider.selectedDrinkPayer,
                     selectedBeverageType: provider.selectedBeverageType,
                     onPayerChanged: provider.updateSelectedDrinkPayer,
@@ -287,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onCustomBeverageChanged: provider.updateCustomBeverageName,
                     onAddDrinkOrder: () {
                       final quantity = int.tryParse(_drinkCountController.text);
-                      final unitPrice = double.tryParse(_drinkPriceController.text.trim());
+                      final unitPrice = parseAmount(_drinkPriceController.text);
                       final requiresCustomName = isCustomBeverageType(provider.selectedBeverageType);
 
                       if (quantity == null ||
@@ -303,10 +284,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       if (!added) {
                         final message =
-                            provider.mode == SettlementMode.drinkerAware &&
-                                provider.currentRoundDrinkers.isEmpty
-                            ? l10n.text('noDrinkersConfigured')
-                            : l10n.text('invalidDrinkOrder');
+                            provider.mode == SettlementMode.drinkerAware && provider.currentRoundDrinkers.isEmpty
+                                ? l10n.text('noDrinkersConfigured')
+                                : l10n.text('invalidDrinkOrder');
                         _showMessage(message);
                         return;
                       }
@@ -330,10 +310,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 8),
                 BalanceSummaryCard(balances: provider.balances, people: provider.people),
                 const SizedBox(height: 16),
-                SettlementSummaryCard(
-                  settlements: provider.settlements,
-                  participationFeeByMember: provider.participationFeeByMember,
-                ),
+                SettlementSummaryCard(settlements: provider.settlements, participationFeeByMember: provider.participationFeeByMember),
                 const SizedBox(height: 16),
                 AccountShareCard(
                   holderController: _holderController,

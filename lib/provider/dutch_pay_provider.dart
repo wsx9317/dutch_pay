@@ -42,6 +42,8 @@ class DutchPayProvider extends ChangeNotifier {
   Locale _locale = const Locale('ko');
   List<SettlementHistoryRecord> _history = const [];
   bool _isReady = false;
+  bool _hasActiveMeeting = false;
+  String _organizerName = '';
 
   Future<void> get ready => _initialization;
   bool get isReady => _isReady;
@@ -68,6 +70,8 @@ class DutchPayProvider extends ChangeNotifier {
   AccountInfo get accountInfo => _accountInfo;
   Locale get locale => _locale;
   List<SettlementHistoryRecord> get history => List.unmodifiable(_history);
+  bool get hasActiveMeeting => _hasActiveMeeting;
+  String get organizerName => _organizerName;
 
   List<String> get memberNames {
     final uniqueNames = <String>{};
@@ -83,11 +87,7 @@ class DutchPayProvider extends ChangeNotifier {
   }
 
   List<Expense> get effectiveExpenses =>
-      buildEffectiveExpenses(
-        expenses: _expenses,
-        drinkOrders: _drinkOrders,
-        includeDrinkOrders: _isAlcoholMeeting,
-      );
+      buildEffectiveExpenses(expenses: _expenses, drinkOrders: _drinkOrders, includeDrinkOrders: _isAlcoholMeeting);
 
   double get _effectiveExpenseTotal => effectiveExpenses.fold<double>(0, (sum, expense) => sum + expense.amount);
 
@@ -345,6 +345,36 @@ class DutchPayProvider extends ChangeNotifier {
     _notifyAndPersist();
   }
 
+  bool startMeeting({
+    required bool isAlcoholMeeting,
+    required double participationFee,
+    required String organizerName,
+    bool participationFeeEnabled = false,
+    SettlementMode settlementMode = SettlementMode.equal,
+  }) {
+    final normalizedOrganizer = organizerName.trim();
+    if (normalizedOrganizer.isEmpty) {
+      return false;
+    }
+
+    final effectiveParticipationFee = participationFeeEnabled ? (participationFee > 0 ? participationFee : 0.0) : 0.0;
+    final effectiveMode = isAlcoholMeeting ? settlementMode : SettlementMode.equal;
+
+    _resetCurrentDraft();
+    _hasActiveMeeting = true;
+    _organizerName = normalizedOrganizer;
+    _isAlcoholMeeting = isAlcoholMeeting;
+    _mode = effectiveMode;
+    _admissionPolicy = AdmissionPolicy(
+      enabled: participationFeeEnabled && effectiveParticipationFee > 0,
+      feeAmount: effectiveParticipationFee,
+      chargedMembers: const [],
+    );
+
+    _notifyAndPersist();
+    return true;
+  }
+
   Future<bool> completeSettlementAndReset() async {
     if (effectiveExpenses.isEmpty && participationFeeByMember.isEmpty) {
       return false;
@@ -373,7 +403,12 @@ class DutchPayProvider extends ChangeNotifier {
   }
 
   Future<bool> clearCurrentSession() async {
-    if (_people.isEmpty && _expenses.isEmpty && _drinkOrders.isEmpty && !_accountInfo.isComplete) {
+    if (_people.isEmpty &&
+        _expenses.isEmpty &&
+        _drinkOrders.isEmpty &&
+        !_accountInfo.isComplete &&
+        !_hasActiveMeeting &&
+        _organizerName.isEmpty) {
       return false;
     }
 
@@ -434,6 +469,8 @@ class DutchPayProvider extends ChangeNotifier {
     _admissionPolicy = AdmissionPolicy.fromJson(Map<String, dynamic>.from(draft['admissionPolicy'] as Map? ?? const <String, dynamic>{}));
     _accountInfo = AccountInfo.fromJson(Map<String, dynamic>.from(draft['accountInfo'] as Map? ?? const <String, dynamic>{}));
     _locale = Locale(draft['locale']?.toString() ?? 'ko');
+    _hasActiveMeeting = draft['hasActiveMeeting'] as bool? ?? false;
+    _organizerName = draft['organizerName']?.toString() ?? '';
     _sanitizeSelections();
   }
 
@@ -447,12 +484,8 @@ class DutchPayProvider extends ChangeNotifier {
       'currentRoundMembers': _currentRoundMembers.toList()..sort(),
       'currentRoundExemptMembers': _currentRoundExemptMembers.toList()..sort(),
       'isAlcoholMeeting': _isAlcoholMeeting,
-      'roundMembersByRound': roundMembersByRound.map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
-      'roundExemptMembersByRound': roundExemptMembersByRound.map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
+      'roundMembersByRound': roundMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundExemptMembersByRound': roundExemptMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
       'selectedParticipants': memberNames,
       'selectedPayer': _selectedPayer,
       'selectedDrinkPayer': _selectedDrinkPayer,
@@ -461,6 +494,8 @@ class DutchPayProvider extends ChangeNotifier {
       'admissionPolicy': _admissionPolicy.toJson(),
       'accountInfo': _accountInfo.toJson(),
       'locale': _locale.languageCode,
+      'hasActiveMeeting': _hasActiveMeeting,
+      'organizerName': _organizerName,
     };
   }
 
@@ -480,6 +515,8 @@ class DutchPayProvider extends ChangeNotifier {
     _customBeverageName = '';
     _admissionPolicy = const AdmissionPolicy();
     _accountInfo = const AccountInfo();
+    _hasActiveMeeting = false;
+    _organizerName = '';
   }
 
   void _sanitizeSelections() {
@@ -492,9 +529,7 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundExemptMembers = {
       ..._currentRoundExemptMembers.where((member) => validNames.contains(member) && _currentRoundMembers.contains(member)),
     };
-    _roundMembersByRound = _roundMembersByRound.map(
-      (round, members) => MapEntry(round, members.where(validNames.contains).toSet()),
-    );
+    _roundMembersByRound = _roundMembersByRound.map((round, members) => MapEntry(round, members.where(validNames.contains).toSet()));
     _roundExemptMembersByRound = _roundExemptMembersByRound.map(
       (round, members) => MapEntry(
         round,
@@ -566,6 +601,8 @@ class DutchPayProvider extends ChangeNotifier {
       'admissionPolicy': const AdmissionPolicy().toJson(),
       'accountInfo': const AccountInfo().toJson(),
       'locale': 'ko',
+      'hasActiveMeeting': false,
+      'organizerName': '',
     };
   }
 
@@ -595,9 +632,7 @@ class DutchPayProvider extends ChangeNotifier {
 
   Map<int, List<String>> _serializeRoundStateMap(Map<int, Set<String>> source) {
     final sortedKeys = source.keys.toList()..sort();
-    return {
-      for (final key in sortedKeys) key: source[key]!.toList()..sort(),
-    };
+    return {for (final key in sortedKeys) key: source[key]!.toList()..sort()};
   }
 
   Map<int, Set<String>> _parseRoundStateMap(Map? json) {
@@ -606,12 +641,8 @@ class DutchPayProvider extends ChangeNotifier {
     }
 
     return json.map(
-      (key, value) => MapEntry(
-        int.tryParse(key.toString()) ?? 1,
-        {
-          ...(value as List<dynamic>? ?? const []).map((item) => item.toString()),
-        },
-      ),
+      (key, value) =>
+          MapEntry(int.tryParse(key.toString()) ?? 1, {...(value as List<dynamic>? ?? const []).map((item) => item.toString())}),
     );
   }
 }

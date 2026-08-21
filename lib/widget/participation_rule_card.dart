@@ -46,6 +46,7 @@ class ParticipationRuleCard extends StatelessWidget {
             TextField(
               controller: feeController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: const [ThousandsSeparatorInputFormatter()],
               onChanged: onFeeChanged,
               decoration: InputDecoration(labelText: l10n.text('participationFeeLabel')),
             ),
@@ -56,10 +57,7 @@ class ParticipationRuleCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    l10n.text('chargedMembersLabel'),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
+                  Text(l10n.text('chargedMembersLabel'), style: const TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,

@@ -1,19 +1,11 @@
 class AdmissionPolicy {
-  const AdmissionPolicy({
-    this.enabled = false,
-    this.feeAmount = 0,
-    this.chargedMembers = const [],
-  });
+  const AdmissionPolicy({this.enabled = false, this.feeAmount = 0, this.chargedMembers = const []});
 
   final bool enabled;
   final double feeAmount;
   final List<String> chargedMembers;
 
-  AdmissionPolicy copyWith({
-    bool? enabled,
-    double? feeAmount,
-    List<String>? chargedMembers,
-  }) {
+  AdmissionPolicy copyWith({bool? enabled, double? feeAmount, List<String>? chargedMembers}) {
     return AdmissionPolicy(
       enabled: enabled ?? this.enabled,
       feeAmount: feeAmount ?? this.feeAmount,
@@ -40,20 +32,14 @@ class AdmissionPolicy {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'enabled': enabled,
-      'feeAmount': feeAmount,
-      'chargedMembers': chargedMembers,
-    };
+    return {'enabled': enabled, 'feeAmount': feeAmount, 'chargedMembers': chargedMembers};
   }
 
   factory AdmissionPolicy.fromJson(Map<String, dynamic> json) {
     return AdmissionPolicy(
       enabled: json['enabled'] as bool? ?? false,
       feeAmount: (json['feeAmount'] as num?)?.toDouble() ?? 0,
-      chargedMembers: (json['chargedMembers'] as List<dynamic>? ?? const [])
-          .map((member) => member.toString())
-          .toList(),
+      chargedMembers: (json['chargedMembers'] as List<dynamic>? ?? const []).map((member) => member.toString()).toList(),
     );
   }
 }
