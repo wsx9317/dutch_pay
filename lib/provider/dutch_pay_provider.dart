@@ -45,7 +45,7 @@ class DutchPayProvider extends ChangeNotifier {
   bool _isReady = false;
 
   Future<void> get ready => _initialization;
-  Future<void> persistNow() => _enqueuePersist();
+  Future<void> persistNow() => _queuePersist(reportErrors: false, swallowErrors: false);
   bool get isReady => _isReady;
   SettlementMode get mode => _mode;
   List<Member> get people => List.unmodifiable(_people);
@@ -404,15 +404,31 @@ class DutchPayProvider extends ChangeNotifier {
 
   void _notifyAndPersist() {
     notifyListeners();
-    unawaited(_enqueuePersist());
+    unawaited(_queuePersist(reportErrors: true, swallowErrors: true));
   }
 
-  Future<void> _enqueuePersist() {
-    final nextPersistence = _pendingPersistence
-        .catchError((Object _, StackTrace __) {})
-        .then<void>((_) => _persist());
-    _pendingPersistence = nextPersistence;
-    return nextPersistence;
+  Future<void> _queuePersist({
+    required bool reportErrors,
+    required bool swallowErrors,
+  }) {
+    final nextPersistence = _pendingPersistence.then<void>((_) => _persist());
+    _pendingPersistence = nextPersistence.catchError((Object error, StackTrace stackTrace) {
+      if (reportErrors) {
+        _reportPersistError(error, stackTrace);
+      }
+    });
+    return swallowErrors ? _pendingPersistence : nextPersistence;
+  }
+
+  void _reportPersistError(Object error, StackTrace stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'dutch_pay',
+        context: ErrorDescription('while persisting the current settlement draft'),
+      ),
+    );
   }
 
   Future<void> _persist() async {
