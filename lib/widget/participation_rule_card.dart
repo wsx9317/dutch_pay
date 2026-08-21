@@ -11,6 +11,7 @@ class ParticipationRuleCard extends StatelessWidget {
     required this.feeController,
     required this.policy,
     required this.people,
+    this.excludedParticipationMembers = const [],
     required this.onEnabledChanged,
     required this.onFeeChanged,
     required this.onToggleChargedMember,
@@ -20,6 +21,7 @@ class ParticipationRuleCard extends StatelessWidget {
   final TextEditingController feeController;
   final AdmissionPolicy policy;
   final List<Member> people;
+  final List<String> excludedParticipationMembers;
   final ValueChanged<bool> onEnabledChanged;
   final ValueChanged<String> onFeeChanged;
   final ValueChanged<String> onToggleChargedMember;
@@ -28,7 +30,8 @@ class ParticipationRuleCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final memberNames = people.map((member) => member.name).toList();
-    final applicableMembers = policy.applicableMembers(memberNames);
+    final autoExcludedMembers = excludedParticipationMembers.toSet();
+    final applicableMembers = policy.applicableMembers(memberNames, additionalExcludedMembers: excludedParticipationMembers);
 
     return SectionCard(
       title: l10n.text('participationRuleTitle'),
@@ -56,20 +59,18 @@ class ParticipationRuleCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    l10n.text('chargedMembersLabel'),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
+                  Text(l10n.text('chargedMembersLabel'), style: const TextStyle(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children:
                         people.map((member) {
-                          final isSelected = policy.chargedMembers.contains(member.name);
+                          final isAutoExcluded = autoExcludedMembers.contains(member.name);
+                          final isSelected = policy.chargedMembers.contains(member.name) && !isAutoExcluded;
                           return FilterChip(
                             selected: isSelected,
-                            onSelected: (_) => onToggleChargedMember(member.name),
+                            onSelected: isAutoExcluded ? null : (_) => onToggleChargedMember(member.name),
                             label: Text(member.name),
                           );
                         }).toList(),
@@ -82,7 +83,7 @@ class ParticipationRuleCard extends StatelessWidget {
               child: Text(
                 l10n.format('participationPreviewLabel', {
                   'members': applicableMembers.isEmpty ? '-' : applicableMembers.join(', '),
-                  'total': formatCurrency(policy.totalCost(memberNames)),
+                  'total': formatCurrency(policy.totalCost(memberNames, additionalExcludedMembers: excludedParticipationMembers)),
                 }),
               ),
             ),

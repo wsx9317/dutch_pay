@@ -30,8 +30,8 @@ class SettlementHistoryCard extends StatelessWidget {
                         expenses: record.expenses,
                         drinkOrders: record.drinkOrders,
                         roundMembersByRound: record.roundMembersByRound,
-                        roundExemptMembersByRound:
-                            record.roundExemptMembersByRound,
+                        roundExemptMembersByRound: record.roundExemptMembersByRound,
+                        roundTitlesByRound: record.roundTitlesByRound,
                       );
 
                       return Container(
@@ -61,15 +61,14 @@ class SettlementHistoryCard extends StatelessWidget {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        l10n.format('roundSummaryLabel', {
-                                          'round': l10n.format('roundLabel', {
-                                            'round':
-                                                summary.roundNumber.toString(),
-                                          }),
-                                          'amount': formatCurrency(
-                                            summary.total,
-                                          ),
-                                        }),
+                                        summary.title.isEmpty
+                                            ? l10n.format('roundSummaryLabel', {
+                                                'round': l10n.format('roundLabel', {
+                                                  'round': summary.roundNumber.toString(),
+                                                }),
+                                                'amount': formatCurrency(summary.total),
+                                              })
+                                            : '${l10n.format('roundLabel', {'round': summary.roundNumber.toString()})} · ${summary.title} · ${formatCurrency(summary.total)}',
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w600,
                                         ),

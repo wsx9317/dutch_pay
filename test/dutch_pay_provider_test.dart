@@ -1,5 +1,8 @@
+import 'package:dutch_pay/common/app_localizations.dart';
 import 'package:dutch_pay/model/settlement_mode.dart';
 import 'package:dutch_pay/provider/dutch_pay_provider.dart';
+import 'package:dutch_pay/util/currency_util.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,6 +14,14 @@ void main() {
   });
 
   group('DutchPayProvider', () {
+    test('resolves device locales for Korean, Japanese, and English fallback', () {
+      expect(AppLocalizations.supportedLocales, contains(const Locale('ja')));
+      expect(AppLocalizations.resolveLocale(const Locale('ko')).languageCode, 'ko');
+      expect(AppLocalizations.resolveLocale(const Locale('ja')).languageCode, 'ja');
+      expect(AppLocalizations.resolveLocale(const Locale('zh')).languageCode, 'en');
+      expect(formatCurrency(1234567), '₩1,234,567');
+    });
+
     test('starts with an empty draft state', () async {
       final provider = DutchPayProvider();
       await provider.ready;
@@ -21,6 +32,29 @@ void main() {
       expect(provider.totalSpent, 0);
       expect(provider.currentRoundNumber, 1);
       expect(provider.isAlcoholMeeting, isFalse);
+    });
+
+    test('resets the full meeting setup when the current session is destroyed', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      await provider.clearCurrentSession();
+      provider.updateAlcoholMeeting(true);
+      provider.updateMode(SettlementMode.drinkerAware);
+      provider.updateAdmissionEnabled(true);
+      provider.updateAdmissionFeeAmount(3000);
+      provider.addPerson('Alice', isDrinker: true);
+      provider.addPerson('Bob', isDrinker: false);
+
+      final cleared = await provider.clearCurrentSession();
+
+      expect(cleared, isTrue);
+      expect(provider.mode, SettlementMode.equal);
+      expect(provider.isAlcoholMeeting, isFalse);
+      expect(provider.admissionPolicy.enabled, isFalse);
+      expect(provider.admissionPolicy.feeAmount, 0);
+      expect(provider.people, isEmpty);
+      expect(provider.currentRoundNumber, 1);
     });
 
     test('calculates drinker-aware balances from drink orders', () async {
@@ -97,6 +131,43 @@ void main() {
       expect(provider.balances['Alice'], 20000);
       expect(provider.balances['Bob'], -10000);
       expect(provider.balances['Chris'], -10000);
+    });
+
+    test('saves the round amount and advances to the next round', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      await provider.clearCurrentSession();
+      provider.addPerson('Alice', isDrinker: false);
+      provider.addPerson('Bob', isDrinker: false);
+      provider.updateSelectedPayer('Alice');
+      provider.updateCurrentRoundTitle('1차');
+
+      final saved = provider.saveCurrentRoundExpenseAndMoveToNextRound(30000);
+
+      expect(saved, isTrue);
+      expect(provider.expenses.single.title, '1차');
+      expect(provider.expenses.single.roundNumber, 1);
+      expect(provider.roundTitlesByRound[1], '1차');
+      expect(provider.currentRoundNumber, 2);
+    });
+
+    test('rounds shared costs up to whole currency units', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      await provider.clearCurrentSession();
+      provider.addPerson('Alice', isDrinker: false);
+      provider.addPerson('Bob', isDrinker: false);
+      provider.addPerson('Chris', isDrinker: false);
+      provider.updateSelectedPayer('Alice');
+
+      final added = provider.addExpense(title: '반올림 테스트', amount: 10000);
+
+      expect(added, isTrue);
+      expect(provider.balances['Alice'], 6668);
+      expect(provider.balances['Bob'], -3334);
+      expect(provider.balances['Chris'], -3334);
     });
 
     test('supports continuing into the next round with different members', () async {
@@ -259,6 +330,45 @@ void main() {
       expect(provider.balances['Alice'], 0);
       expect(provider.balances['Bob'], 0);
       expect(provider.balances['Chris'], 0);
+      expect(provider.participationFeeByMember['Chris'], 5000);
+      expect(provider.totalSpent, 5000);
+    });
+
+    test('excludes the organizer from the participation fee list', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      await provider.clearCurrentSession();
+      provider.addPerson('Alice', isDrinker: true);
+      provider.addPerson('Bob', isDrinker: true);
+      provider.updateAdmissionEnabled(true);
+      provider.updateAdmissionFeeAmount(4000);
+      provider.toggleChargedMember('Alice');
+      provider.toggleChargedMember('Bob');
+      provider.updateOrganizerName('Alice');
+
+      expect(provider.admissionApplicableMembers, ['Bob']);
+      expect(provider.participationFeeByMember.containsKey('Alice'), isFalse);
+      expect(provider.participationFeeByMember['Bob'], 4000);
+      expect(provider.totalSpent, 4000);
+    });
+
+    test('excludes the account holder from the participation fee list', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      await provider.clearCurrentSession();
+      provider.addPerson('Alice', isDrinker: true);
+      provider.addPerson('Bob', isDrinker: true);
+      provider.addPerson('Chris', isDrinker: false);
+      provider.updateAdmissionEnabled(true);
+      provider.updateAdmissionFeeAmount(5000);
+      provider.toggleChargedMember('Bob');
+      provider.toggleChargedMember('Chris');
+      provider.updateAccountInfo(holderName: 'Bob');
+
+      expect(provider.admissionApplicableMembers, ['Chris']);
+      expect(provider.participationFeeByMember.containsKey('Bob'), isFalse);
       expect(provider.participationFeeByMember['Chris'], 5000);
       expect(provider.totalSpent, 5000);
     });

@@ -5,6 +5,7 @@ import 'currency_util.dart';
 class RoundSummary {
   const RoundSummary({
     required this.roundNumber,
+    required this.title,
     required this.members,
     required this.exemptMembers,
     required this.expenseTotal,
@@ -12,6 +13,7 @@ class RoundSummary {
   });
 
   final int roundNumber;
+  final String title;
   final List<String> members;
   final List<String> exemptMembers;
   final double expenseTotal;
@@ -25,6 +27,7 @@ List<RoundSummary> buildRoundSummaries({
   required List<DrinkOrder> drinkOrders,
   Map<int, List<String>> roundMembersByRound = const {},
   Map<int, List<String>> roundExemptMembersByRound = const {},
+  Map<int, String> roundTitlesByRound = const {},
 }) {
   final roundNumbers =
       <int>{
@@ -47,9 +50,11 @@ List<RoundSummary> buildRoundSummaries({
               ..sort();
         final members = (roundMembersByRound[roundNumber] ?? inferredMembers).toList()..sort();
         final exemptMembers = (roundExemptMembersByRound[roundNumber] ?? const <String>[]).toList()..sort();
+        final title = roundTitlesByRound[roundNumber]?.trim() ?? '';
 
         return RoundSummary(
           roundNumber: roundNumber,
+          title: title,
           members: members,
           exemptMembers: exemptMembers,
           expenseTotal: roundCurrency(roundExpenses.fold<double>(0, (sum, expense) => sum + expense.amount)),

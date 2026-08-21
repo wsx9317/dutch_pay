@@ -18,12 +18,14 @@ abstract final class ShareUtil {
     required Map<String, double> participationFeeByMember,
     required Map<int, List<String>> roundMembersByRound,
     required Map<int, List<String>> roundExemptMembersByRound,
+    required Map<int, String> roundTitlesByRound,
   }) async {
     final roundSummaries = buildRoundSummaries(
       expenses: expenses,
       drinkOrders: drinkOrders,
       roundMembersByRound: roundMembersByRound,
       roundExemptMembersByRound: roundExemptMembersByRound,
+      roundTitlesByRound: roundTitlesByRound,
     );
     final buffer =
         StringBuffer()
@@ -40,9 +42,11 @@ abstract final class ShareUtil {
       buffer.writeln(localizations.text('noCurrentEntries'));
     } else {
       for (final summary in roundSummaries) {
-        buffer.writeln(
-          '- ${localizations.format('roundSummaryLabel', {'round': localizations.format('roundLabel', {'round': summary.roundNumber.toString()}), 'amount': formatCurrency(summary.total)})}',
-        );
+        final roundLabel = localizations.format('roundLabel', {'round': summary.roundNumber.toString()});
+        final summaryLabel = summary.title.isEmpty
+            ? localizations.format('roundSummaryLabel', {'round': roundLabel, 'amount': formatCurrency(summary.total)})
+            : '$roundLabel · ${summary.title} · ${formatCurrency(summary.total)}';
+        buffer.writeln('- $summaryLabel');
         buffer.writeln(
           '  ${localizations.format('roundMembersSummaryCompactLabel', {'members': summary.members.isEmpty ? '-' : summary.members.join(', ')})}',
         );

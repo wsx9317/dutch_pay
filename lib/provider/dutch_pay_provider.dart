@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../common/app_localizations.dart';
 import '../model/admission_policy.dart';
 import '../model/account_info.dart';
 import '../model/drink_order.dart';
@@ -17,6 +19,7 @@ import '../util/settlement_util.dart';
 class DutchPayProvider extends ChangeNotifier {
   DutchPayProvider() : _preferencesFuture = SharedPreferences.getInstance() {
     _applyDraft(_defaultDraftState());
+    _locale = AppLocalizations.resolveLocale(ui.PlatformDispatcher.instance.locale);
     _initialization = _restoreState();
   }
 
@@ -28,18 +31,21 @@ class DutchPayProvider extends ChangeNotifier {
   List<Expense> _expenses = const [];
   List<DrinkOrder> _drinkOrders = const [];
   int _currentRoundNumber = 1;
+  String _currentRoundTitle = '';
   Set<String> _currentRoundMembers = const {};
   Set<String> _currentRoundExemptMembers = const {};
   bool _isAlcoholMeeting = false;
   Map<int, Set<String>> _roundMembersByRound = const {};
   Map<int, Set<String>> _roundExemptMembersByRound = const {};
+  Map<int, String> _roundTitlesByRound = const {};
   String _selectedPayer = '';
   String _selectedDrinkPayer = '';
   String _selectedBeverageType = 'soju';
   String _customBeverageName = '';
+  String _organizerName = '';
   AdmissionPolicy _admissionPolicy = const AdmissionPolicy();
   AccountInfo _accountInfo = const AccountInfo();
-  Locale _locale = const Locale('ko');
+  Locale _locale = const Locale('en');
   List<SettlementHistoryRecord> _history = const [];
   bool _isReady = false;
 
@@ -49,6 +55,7 @@ class DutchPayProvider extends ChangeNotifier {
   List<Member> get people => List.unmodifiable(_people);
   List<Member> get drinkers => _people.where((member) => member.isDrinker).toList(growable: false);
   int get currentRoundNumber => _currentRoundNumber;
+  String get currentRoundTitle => _currentRoundTitle;
   List<Expense> get expenses => List.unmodifiable(_expenses);
   List<DrinkOrder> get drinkOrders => List.unmodifiable(_drinkOrders);
   List<Member> get currentRoundMembers => _people.where((member) => _currentRoundMembers.contains(member.name)).toList(growable: false);
@@ -60,10 +67,12 @@ class DutchPayProvider extends ChangeNotifier {
   bool get isAlcoholMeeting => _isAlcoholMeeting;
   Map<int, List<String>> get roundMembersByRound => _serializeRoundStateMap(_roundMembersByRound);
   Map<int, List<String>> get roundExemptMembersByRound => _serializeRoundStateMap(_roundExemptMembersByRound);
+  Map<int, String> get roundTitlesByRound => Map<int, String>.unmodifiable(_roundTitlesByRound);
   String get selectedPayer => _selectedPayer;
   String get selectedDrinkPayer => _selectedDrinkPayer;
   String get selectedBeverageType => _selectedBeverageType;
   String get customBeverageName => _customBeverageName;
+  String get organizerName => _organizerName;
   AdmissionPolicy get admissionPolicy => _admissionPolicy;
   AccountInfo get accountInfo => _accountInfo;
   Locale get locale => _locale;
@@ -83,16 +92,38 @@ class DutchPayProvider extends ChangeNotifier {
   }
 
   List<Expense> get effectiveExpenses =>
-      buildEffectiveExpenses(
-        expenses: _expenses,
-        drinkOrders: _drinkOrders,
-        includeDrinkOrders: _isAlcoholMeeting,
-      );
+      buildEffectiveExpenses(expenses: _expenses, drinkOrders: _drinkOrders, includeDrinkOrders: _isAlcoholMeeting);
 
   double get _effectiveExpenseTotal => effectiveExpenses.fold<double>(0, (sum, expense) => sum + expense.amount);
 
+  List<String> get admissionRoleExcludedMembers {
+    final excludedMembers = <String>{};
+    final organizerName = _organizerName.trim();
+    final accountHolderName = _accountInfo.holderName.trim();
+
+    if (organizerName.isNotEmpty) {
+      excludedMembers.add(organizerName);
+    }
+
+    if (accountHolderName.isNotEmpty) {
+      excludedMembers.add(accountHolderName);
+    }
+
+    return memberNames.where(excludedMembers.contains).toList(growable: false);
+  }
+
+  List<String> get admissionApplicableMembers =>
+      _admissionPolicy.applicableMembers(memberNames, additionalExcludedMembers: admissionRoleExcludedMembers);
+
+  double get admissionTotalCost => _admissionPolicy.totalCost(memberNames, additionalExcludedMembers: admissionRoleExcludedMembers);
+
   Map<String, double> get balances {
-    return applyAdmissionPolicy(expenses: effectiveExpenses, policy: _admissionPolicy, memberNames: memberNames);
+    return applyAdmissionPolicy(
+      expenses: effectiveExpenses,
+      policy: _admissionPolicy,
+      memberNames: memberNames,
+      additionalExcludedMembers: admissionRoleExcludedMembers,
+    );
   }
 
   List<Settlement> get settlements => generateSettlements(balances);
@@ -101,12 +132,12 @@ class DutchPayProvider extends ChangeNotifier {
       return const {};
     }
 
-    final dueMembers = _admissionPolicy.applicableMembers(memberNames);
+    final dueMembers = admissionApplicableMembers;
     return {for (final member in dueMembers) member: _admissionPolicy.feeAmount};
   }
 
   double get totalSpent {
-    final admissionTotal = _admissionPolicy.totalCost(memberNames);
+    final admissionTotal = admissionTotalCost;
     if (_effectiveExpenseTotal > 0) {
       return _effectiveExpenseTotal;
     }
@@ -207,6 +238,7 @@ class DutchPayProvider extends ChangeNotifier {
   void moveToNextRound() {
     _syncCurrentRoundSnapshot();
     _currentRoundNumber += 1;
+    _currentRoundTitle = '';
     _currentRoundMembers = {...memberNames};
     _currentRoundExemptMembers = {..._currentRoundExemptMembers};
     _sanitizeSelections();
@@ -258,6 +290,18 @@ class DutchPayProvider extends ChangeNotifier {
     _notifyAndPersist();
   }
 
+  void updateOrganizerName(String name) {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty) {
+      return;
+    }
+
+    _organizerName = normalizedName;
+    final excludedMembers = {..._admissionPolicy.excludedMembers, normalizedName}.toList()..sort();
+    _admissionPolicy = _admissionPolicy.copyWith(excludedMembers: excludedMembers);
+    _notifyAndPersist();
+  }
+
   void updateAdmissionEnabled(bool enabled) {
     _admissionPolicy = _admissionPolicy.copyWith(enabled: enabled);
     _notifyAndPersist();
@@ -268,8 +312,15 @@ class DutchPayProvider extends ChangeNotifier {
     _notifyAndPersist();
   }
 
+  void updateCurrentRoundTitle(String value) {
+    _currentRoundTitle = value;
+    _notifyAndPersist();
+  }
+
   void toggleChargedMember(String name) {
-    if (!_people.any((member) => member.name == name)) {
+    if (!_people.any((member) => member.name == name) ||
+        admissionRoleExcludedMembers.contains(name) ||
+        _admissionPolicy.excludedMembers.contains(name)) {
       return;
     }
 
@@ -288,16 +339,33 @@ class DutchPayProvider extends ChangeNotifier {
   bool addExpense({required String title, required double amount}) {
     final normalizedTitle = title.trim();
     final participants = currentRoundChargeMembers.map((member) => member.name).toList()..sort();
+    final payer = _resolveExpensePayer();
 
-    if (normalizedTitle.isEmpty || amount <= 0 || participants.isEmpty || _selectedPayer.isEmpty) {
+    if (normalizedTitle.isEmpty || amount <= 0 || participants.isEmpty || payer.isEmpty) {
       return false;
     }
 
     _expenses = [
       ..._expenses,
-      Expense(title: normalizedTitle, payer: _selectedPayer, amount: amount, participants: participants, roundNumber: _currentRoundNumber),
+      Expense(title: normalizedTitle, payer: payer, amount: amount, participants: participants, roundNumber: _currentRoundNumber),
     ];
     _notifyAndPersist();
+    return true;
+  }
+
+  bool saveCurrentRoundExpenseAndMoveToNextRound(double amount) {
+    if (amount <= 0) {
+      return false;
+    }
+
+    final resolvedTitle = _currentRoundTitle.trim().isEmpty ? '${_currentRoundNumber}차' : _currentRoundTitle.trim();
+    final saved = addExpense(title: resolvedTitle, amount: amount);
+    if (!saved) {
+      return false;
+    }
+
+    _roundTitlesByRound = {..._roundTitlesByRound, _currentRoundNumber: resolvedTitle};
+    moveToNextRound();
     return true;
   }
 
@@ -340,11 +408,6 @@ class DutchPayProvider extends ChangeNotifier {
     _notifyAndPersist();
   }
 
-  void toggleLocale() {
-    _locale = _locale.languageCode == 'ko' ? const Locale('en') : const Locale('ko');
-    _notifyAndPersist();
-  }
-
   Future<bool> completeSettlementAndReset() async {
     if (effectiveExpenses.isEmpty && participationFeeByMember.isEmpty) {
       return false;
@@ -361,6 +424,7 @@ class DutchPayProvider extends ChangeNotifier {
       participationFeeByMember: Map<String, double>.from(participationFeeByMember),
       roundMembersByRound: roundMembersByRound,
       roundExemptMembersByRound: roundExemptMembersByRound,
+      roundTitlesByRound: roundTitlesByRound,
       accountInfo: _accountInfo,
       totalSpent: totalSpent,
     );
@@ -422,18 +486,23 @@ class DutchPayProvider extends ChangeNotifier {
             .map((item) => DrinkOrder.fromJson(Map<String, dynamic>.from(item as Map)))
             .toList();
     _currentRoundNumber = (draft['currentRoundNumber'] as num?)?.toInt() ?? 1;
+    _currentRoundTitle = draft['currentRoundTitle']?.toString() ?? '';
     _currentRoundMembers = {...(draft['currentRoundMembers'] as List<dynamic>? ?? const []).map((item) => item.toString())};
     _currentRoundExemptMembers = {...(draft['currentRoundExemptMembers'] as List<dynamic>? ?? const []).map((item) => item.toString())};
     _isAlcoholMeeting = draft['isAlcoholMeeting'] as bool? ?? false;
     _roundMembersByRound = _parseRoundStateMap(draft['roundMembersByRound'] as Map?);
     _roundExemptMembersByRound = _parseRoundStateMap(draft['roundExemptMembersByRound'] as Map?);
+    _roundTitlesByRound = _parseRoundTitleMap(draft['roundTitlesByRound'] as Map?);
     _selectedPayer = draft['selectedPayer']?.toString() ?? '';
     _selectedDrinkPayer = draft['selectedDrinkPayer']?.toString() ?? '';
     _selectedBeverageType = draft['selectedBeverageType']?.toString() ?? 'soju';
     _customBeverageName = draft['customBeverageName']?.toString() ?? '';
+    _organizerName = draft['organizerName']?.toString() ?? '';
     _admissionPolicy = AdmissionPolicy.fromJson(Map<String, dynamic>.from(draft['admissionPolicy'] as Map? ?? const <String, dynamic>{}));
+    if (_organizerName.isNotEmpty && !_admissionPolicy.excludedMembers.contains(_organizerName)) {
+      _admissionPolicy = _admissionPolicy.copyWith(excludedMembers: [..._admissionPolicy.excludedMembers, _organizerName]..sort());
+    }
     _accountInfo = AccountInfo.fromJson(Map<String, dynamic>.from(draft['accountInfo'] as Map? ?? const <String, dynamic>{}));
-    _locale = Locale(draft['locale']?.toString() ?? 'ko');
     _sanitizeSelections();
   }
 
@@ -444,40 +513,42 @@ class DutchPayProvider extends ChangeNotifier {
       'expenses': _expenses.map((expense) => expense.toJson()).toList(),
       'drinkOrders': _drinkOrders.map((order) => order.toJson()).toList(),
       'currentRoundNumber': _currentRoundNumber,
+      'currentRoundTitle': _currentRoundTitle,
       'currentRoundMembers': _currentRoundMembers.toList()..sort(),
       'currentRoundExemptMembers': _currentRoundExemptMembers.toList()..sort(),
       'isAlcoholMeeting': _isAlcoholMeeting,
-      'roundMembersByRound': roundMembersByRound.map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
-      'roundExemptMembersByRound': roundExemptMembersByRound.map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
+      'roundMembersByRound': roundMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundExemptMembersByRound': roundExemptMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundTitlesByRound': roundTitlesByRound.map((key, value) => MapEntry(key.toString(), value)),
       'selectedParticipants': memberNames,
       'selectedPayer': _selectedPayer,
       'selectedDrinkPayer': _selectedDrinkPayer,
       'selectedBeverageType': _selectedBeverageType,
       'customBeverageName': _customBeverageName,
+      'organizerName': _organizerName,
       'admissionPolicy': _admissionPolicy.toJson(),
       'accountInfo': _accountInfo.toJson(),
-      'locale': _locale.languageCode,
     };
   }
 
   void _resetCurrentDraft() {
+    _mode = SettlementMode.equal;
     _people = const [];
     _expenses = const [];
     _drinkOrders = const [];
     _currentRoundNumber = 1;
+    _currentRoundTitle = '';
     _currentRoundMembers = const {};
     _currentRoundExemptMembers = const {};
     _isAlcoholMeeting = false;
     _roundMembersByRound = const {};
     _roundExemptMembersByRound = const {};
+    _roundTitlesByRound = const {};
     _selectedPayer = '';
     _selectedDrinkPayer = '';
     _selectedBeverageType = 'soju';
     _customBeverageName = '';
+    _organizerName = '';
     _admissionPolicy = const AdmissionPolicy();
     _accountInfo = const AccountInfo();
   }
@@ -492,9 +563,7 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundExemptMembers = {
       ..._currentRoundExemptMembers.where((member) => validNames.contains(member) && _currentRoundMembers.contains(member)),
     };
-    _roundMembersByRound = _roundMembersByRound.map(
-      (round, members) => MapEntry(round, members.where(validNames.contains).toSet()),
-    );
+    _roundMembersByRound = _roundMembersByRound.map((round, members) => MapEntry(round, members.where(validNames.contains).toSet()));
     _roundExemptMembersByRound = _roundExemptMembersByRound.map(
       (round, members) => MapEntry(
         round,
@@ -540,9 +609,12 @@ class DutchPayProvider extends ChangeNotifier {
       _selectedDrinkPayer = currentRoundChargeMembers.isNotEmpty ? currentRoundChargeMembers.first.name : '';
     }
 
-    final validChargedMembers = _admissionPolicy.chargedMembers.where(validNames.contains).toList()..sort();
+    final validChargedMembers =
+        _admissionPolicy.chargedMembers.where((member) => validNames.contains(member) && member != _organizerName).toList()..sort();
+    final validExcludedMembers =
+        {..._admissionPolicy.excludedMembers.where(validNames.contains), if (_organizerName.isNotEmpty) _organizerName}.toList()..sort();
 
-    _admissionPolicy = _admissionPolicy.copyWith(chargedMembers: validChargedMembers);
+    _admissionPolicy = _admissionPolicy.copyWith(chargedMembers: validChargedMembers, excludedMembers: validExcludedMembers);
     _syncCurrentRoundSnapshot();
   }
 
@@ -553,16 +625,19 @@ class DutchPayProvider extends ChangeNotifier {
       'expenses': const <Map<String, dynamic>>[],
       'drinkOrders': const <Map<String, dynamic>>[],
       'currentRoundNumber': 1,
+      'currentRoundTitle': '',
       'currentRoundMembers': const <String>[],
       'currentRoundExemptMembers': const [],
       'isAlcoholMeeting': false,
       'roundMembersByRound': const <String, List<String>>{},
       'roundExemptMembersByRound': const <String, List<String>>{},
+      'roundTitlesByRound': const <String, String>{},
       'selectedParticipants': const <String>[],
       'selectedPayer': '',
       'selectedDrinkPayer': '',
       'selectedBeverageType': 'soju',
       'customBeverageName': '',
+      'organizerName': '',
       'admissionPolicy': const AdmissionPolicy().toJson(),
       'accountInfo': const AccountInfo().toJson(),
       'locale': 'ko',
@@ -591,13 +666,29 @@ class DutchPayProvider extends ChangeNotifier {
       ..._roundExemptMembersByRound,
       _currentRoundNumber: {..._currentRoundExemptMembers},
     };
+    final trimmedTitle = _currentRoundTitle.trim();
+    if (trimmedTitle.isEmpty) {
+      _roundTitlesByRound = {..._roundTitlesByRound}..remove(_currentRoundNumber);
+    } else {
+      _roundTitlesByRound = {..._roundTitlesByRound, _currentRoundNumber: trimmedTitle};
+    }
+  }
+
+  String _resolveExpensePayer() {
+    if (currentRoundChargeMembers.any((member) => member.name == _selectedPayer)) {
+      return _selectedPayer;
+    }
+
+    if (currentRoundChargeMembers.isNotEmpty) {
+      return currentRoundChargeMembers.first.name;
+    }
+
+    return '';
   }
 
   Map<int, List<String>> _serializeRoundStateMap(Map<int, Set<String>> source) {
     final sortedKeys = source.keys.toList()..sort();
-    return {
-      for (final key in sortedKeys) key: source[key]!.toList()..sort(),
-    };
+    return {for (final key in sortedKeys) key: source[key]!.toList()..sort()};
   }
 
   Map<int, Set<String>> _parseRoundStateMap(Map? json) {
@@ -606,12 +697,16 @@ class DutchPayProvider extends ChangeNotifier {
     }
 
     return json.map(
-      (key, value) => MapEntry(
-        int.tryParse(key.toString()) ?? 1,
-        {
-          ...(value as List<dynamic>? ?? const []).map((item) => item.toString()),
-        },
-      ),
+      (key, value) =>
+          MapEntry(int.tryParse(key.toString()) ?? 1, {...(value as List<dynamic>? ?? const []).map((item) => item.toString())}),
     );
+  }
+
+  Map<int, String> _parseRoundTitleMap(Map? json) {
+    if (json == null) {
+      return const <int, String>{};
+    }
+
+    return json.map((key, value) => MapEntry(int.tryParse(key.toString()) ?? 1, value.toString()));
   }
 }

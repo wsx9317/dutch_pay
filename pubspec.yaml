@@ -1,6 +1,6 @@
 name: dutch_pay
 description: "A new Flutter project."
-publish_to: 'none'
+publish_to: "none"
 version: 0.1.0
 
 environment:
@@ -11,8 +11,8 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  provider: ^6.1.5
-  share_plus: ^10.0.2
+  provider: ^6.1.5+1
+  share_plus: ^10.1.4
   shared_preferences: ^2.5.3
 
 dev_dependencies:

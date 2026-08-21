@@ -15,6 +15,7 @@ class CurrentEntriesCard extends StatelessWidget {
     required this.includeDrinkOrders,
     required this.admissionPolicy,
     required this.memberNames,
+    this.excludedParticipationMembers = const [],
     super.key,
   });
 
@@ -23,13 +24,14 @@ class CurrentEntriesCard extends StatelessWidget {
   final bool includeDrinkOrders;
   final AdmissionPolicy admissionPolicy;
   final List<String> memberNames;
+  final List<String> excludedParticipationMembers;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final hasDrinkOrders = includeDrinkOrders && drinkOrders.isNotEmpty;
     final hasAdmissionEntry = admissionPolicy.enabled && admissionPolicy.feeAmount > 0;
-    final participationMembers = admissionPolicy.applicableMembers(memberNames);
+    final participationMembers = admissionPolicy.applicableMembers(memberNames, additionalExcludedMembers: excludedParticipationMembers);
 
     return SectionCard(
       title: l10n.text('currentEntriesTitle'),
@@ -67,7 +69,9 @@ class CurrentEntriesCard extends StatelessWidget {
                       leading: const Icon(Icons.confirmation_number_outlined),
                       title: Text(l10n.text('participationFeeEntryTitle')),
                       subtitle: Text(participationMembers.join(', ')),
-                      trailing: Text(formatCurrency(admissionPolicy.totalCost(memberNames))),
+                      trailing: Text(
+                        formatCurrency(admissionPolicy.totalCost(memberNames, additionalExcludedMembers: excludedParticipationMembers)),
+                      ),
                     ),
                 ],
               ),

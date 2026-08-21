@@ -26,6 +26,17 @@ class DutchPayApp extends StatelessWidget {
             GlobalCupertinoLocalizations.delegate,
           ],
           onGenerateTitle: (context) => context.l10n.text('appTitle'),
+          localeResolutionCallback: (locale, supportedLocales) {
+            if (locale == null) {
+              return AppLocalizations.resolveLocale(const Locale('en'));
+            }
+
+            final resolvedLocale = AppLocalizations.resolveLocale(locale);
+            return supportedLocales.firstWhere(
+              (supportedLocale) => supportedLocale.languageCode == resolvedLocale.languageCode,
+              orElse: () => const Locale('en'),
+            );
+          },
           initialRoute: AppRouter.initialRoute,
           routes: AppRouter.routes,
         );

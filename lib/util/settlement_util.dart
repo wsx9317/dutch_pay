@@ -50,7 +50,13 @@ Map<String, double> calculateCredits(List<Expense> expenses, List<String> people
       continue;
     }
 
-    credits[expense.payer] = (credits[expense.payer] ?? 0) + expense.amount;
+    final participants = expense.participants.where(credits.containsKey).toList()..sort();
+    if (participants.isEmpty) {
+      continue;
+    }
+
+    final roundedShare = (expense.amount / participants.length).ceilToDouble();
+    credits[expense.payer] = (credits[expense.payer] ?? 0) + (roundedShare * participants.length);
   }
 
   return credits.map((key, value) => MapEntry(key, roundCurrency(value)));
@@ -66,7 +72,7 @@ Map<String, double> calculateDebts(List<Expense> expenses, List<String> people) 
       continue;
     }
 
-    final share = expense.amount / participants.length;
+    final share = (expense.amount / participants.length).ceilToDouble();
     for (final participant in participants) {
       debts[participant] = (debts[participant] ?? 0) + share;
     }
@@ -79,32 +85,22 @@ Map<String, double> applyAdmissionPolicy({
   required List<Expense> expenses,
   required AdmissionPolicy policy,
   required List<String> memberNames,
+  Iterable<String> additionalExcludedMembers = const [],
 }) {
   final baseBalances = calculateBalances(expenses, memberNames);
-  final applicableMembers = policy.applicableMembers(memberNames);
-  final totalExpenseAmount = roundCurrency(
-    expenses.fold<double>(0, (sum, expense) => sum + expense.amount),
-  );
+  final applicableMembers = policy.applicableMembers(memberNames, additionalExcludedMembers: additionalExcludedMembers);
+  final totalExpenseAmount = roundCurrency(expenses.fold<double>(0, (sum, expense) => sum + expense.amount));
 
-  if (!policy.enabled ||
-      policy.feeAmount <= 0 ||
-      applicableMembers.isEmpty ||
-      totalExpenseAmount <= 0) {
+  if (!policy.enabled || policy.feeAmount <= 0 || applicableMembers.isEmpty || totalExpenseAmount <= 0) {
     return baseBalances;
   }
 
   final rawCredits = calculateCredits(expenses, memberNames);
   final rawDebts = calculateDebts(expenses, memberNames);
   final chargedMembers = applicableMembers.toSet();
-  final nonChargedMembers =
-      memberNames.where((member) => !chargedMembers.contains(member)).toList();
+  final nonChargedMembers = memberNames.where((member) => !chargedMembers.contains(member)).toList();
   final admissionTotal = roundCurrency(policy.feeAmount * chargedMembers.length);
-  final rawNonChargedTotal = roundCurrency(
-    nonChargedMembers.fold<double>(
-      0,
-      (sum, member) => sum + (rawDebts[member] ?? 0),
-    ),
-  );
+  final rawNonChargedTotal = roundCurrency(nonChargedMembers.fold<double>(0, (sum, member) => sum + (rawDebts[member] ?? 0)));
 
   if (admissionTotal > totalExpenseAmount || rawNonChargedTotal <= 0) {
     return baseBalances;
@@ -115,11 +111,8 @@ Map<String, double> applyAdmissionPolicy({
   final adjustedBalances = <String, double>{for (final member in memberNames) member: 0};
 
   for (final member in memberNames) {
-    final adjustedDebt = chargedMembers.contains(member)
-        ? policy.feeAmount
-        : (rawDebts[member] ?? 0) * scaleFactor;
-    adjustedBalances[member] =
-        roundCurrency((rawCredits[member] ?? 0) - adjustedDebt);
+    final adjustedDebt = chargedMembers.contains(member) ? policy.feeAmount : (rawDebts[member] ?? 0) * scaleFactor;
+    adjustedBalances[member] = roundCurrency((rawCredits[member] ?? 0) - adjustedDebt);
   }
 
   return adjustedBalances;
