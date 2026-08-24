@@ -17,6 +17,8 @@ class SettlementHistoryRecord {
     required this.participationFeeByMember,
     required this.roundMembersByRound,
     required this.roundExemptMembersByRound,
+    this.roundMemoByRound = const {},
+    this.roundChargedMembersByRound = const {},
     required this.accountInfo,
     required this.totalSpent,
   });
@@ -31,6 +33,8 @@ class SettlementHistoryRecord {
   final Map<String, double> participationFeeByMember;
   final Map<int, List<String>> roundMembersByRound;
   final Map<int, List<String>> roundExemptMembersByRound;
+  final Map<int, String> roundMemoByRound;
+  final Map<int, List<String>> roundChargedMembersByRound;
   final AccountInfo accountInfo;
   final double totalSpent;
 
@@ -44,12 +48,10 @@ class SettlementHistoryRecord {
       'drinkOrders': drinkOrders.map((order) => order.toJson()).toList(),
       'settlements': settlements.map((item) => item.toJson()).toList(),
       'participationFeeByMember': participationFeeByMember,
-      'roundMembersByRound': roundMembersByRound.map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
-      'roundExemptMembersByRound': roundExemptMembersByRound.map(
-        (key, value) => MapEntry(key.toString(), value),
-      ),
+      'roundMembersByRound': roundMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundExemptMembersByRound': roundExemptMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundMemoByRound': roundMemoByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundChargedMembersByRound': roundChargedMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
       'accountInfo': accountInfo.toJson(),
       'totalSpent': totalSpent,
     };
@@ -76,9 +78,9 @@ class SettlementHistoryRecord {
           (json['participationFeeByMember'] as Map?)?.map((key, value) => MapEntry(key.toString(), (value as num?)?.toDouble() ?? 0)) ??
           const <String, double>{},
       roundMembersByRound: _parseRoundStringListMap(json['roundMembersByRound'] as Map?),
-      roundExemptMembersByRound: _parseRoundStringListMap(
-        json['roundExemptMembersByRound'] as Map?,
-      ),
+      roundExemptMembersByRound: _parseRoundStringListMap(json['roundExemptMembersByRound'] as Map?),
+      roundMemoByRound: _parseRoundStringMap(json['roundMemoByRound'] as Map?),
+      roundChargedMembersByRound: _parseRoundStringListMap(json['roundChargedMembersByRound'] as Map?),
       accountInfo: AccountInfo.fromJson(Map<String, dynamic>.from(json['accountInfo'] as Map? ?? const <String, dynamic>{})),
       totalSpent: (json['totalSpent'] as num?)?.toDouble() ?? 0,
     );
@@ -91,11 +93,15 @@ Map<int, List<String>> _parseRoundStringListMap(Map? json) {
   }
 
   return json.map(
-    (key, value) => MapEntry(
-      int.tryParse(key.toString()) ?? 1,
-      (value as List<dynamic>? ?? const [])
-          .map((item) => item.toString())
-          .toList(),
-    ),
+    (key, value) =>
+        MapEntry(int.tryParse(key.toString()) ?? 1, (value as List<dynamic>? ?? const []).map((item) => item.toString()).toList()),
   );
+}
+
+Map<int, String> _parseRoundStringMap(Map? json) {
+  if (json == null) {
+    return const <int, String>{};
+  }
+
+  return json.map((key, value) => MapEntry(int.tryParse(key.toString()) ?? 1, value.toString()));
 }

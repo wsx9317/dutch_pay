@@ -34,6 +34,7 @@
   "participationRuleDescription": "음식이나 술을 먹지 않아도 받는 참가비를 자동으로 반영해요.",
   "participationFeeLabel": "1인 참가비",
   "chargedMembersLabel": "참가비를 낼 사람",
+  "chargedMembersRoundLabel": "{round} 참가비 낼 사람",
   "participationPreviewLabel": "참가비 대상: {members} / 총 참가비: {total}",
   "participationFeeEntryTitle": "참가비",
   "participationPayLabel": "{member}님 참가비 {amount}",
@@ -120,5 +121,15 @@
   "localeButton": "EN",
   "totalSpentLabel": "총 사용 금액",
   "memberCountLabel": "멤버 수",
-  "expenseCountLabel": "지출 건수"
+  "expenseCountLabel": "지출 건수",
+  "noEntriesForRound": "이 차수에 입력된 내용이 없어요.",
+  "editExpenseTitle": "지출 수정",
+  "editDrinkOrderTitle": "술 주문 수정",
+  "participantsLabel": "정산 대상 인원",
+  "saveButton": "저장",
+  "cancelButton": "취소",
+  "entryUpdated": "수정했어요.",
+  "roundMemoLabel": "차수 메모",
+  "roundMemoHint": "이 차수에 대한 메모를 남겨보세요.",
+  "roundMemoSummaryLabel": "메모: {memo}"
 }

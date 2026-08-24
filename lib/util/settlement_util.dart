@@ -44,13 +44,16 @@ Map<String, double> calculateBalances(List<Expense> expenses, List<String> peopl
 
 Map<String, double> calculateCredits(List<Expense> expenses, List<String> people) {
   final credits = <String, double>{for (final person in people) person: 0};
+  final validPeople = credits.keys.toSet();
 
   for (final expense in expenses) {
     if (!credits.containsKey(expense.payer)) {
       continue;
     }
 
-    credits[expense.payer] = (credits[expense.payer] ?? 0) + expense.amount;
+    // Splits round up per person, so the payer is credited the rounding excess.
+    final split = _splitExpense(expense, validPeople);
+    credits[expense.payer] = (credits[expense.payer] ?? 0) + expense.amount + (split?.excess ?? 0);
   }
 
   return credits.map((key, value) => MapEntry(key, roundCurrency(value)));
@@ -58,71 +61,72 @@ Map<String, double> calculateCredits(List<Expense> expenses, List<String> people
 
 Map<String, double> calculateDebts(List<Expense> expenses, List<String> people) {
   final debts = <String, double>{for (final person in people) person: 0};
+  final validPeople = debts.keys.toSet();
 
   for (final expense in expenses) {
-    final participants = expense.participants.where(debts.containsKey).toList()..sort();
-
-    if (participants.isEmpty) {
+    final split = _splitExpense(expense, validPeople);
+    if (split == null) {
       continue;
     }
 
-    final share = expense.amount / participants.length;
-    for (final participant in participants) {
-      debts[participant] = (debts[participant] ?? 0) + share;
+    for (final participant in expense.participants.where(validPeople.contains)) {
+      debts[participant] = (debts[participant] ?? 0) + split.ceiledShare;
     }
   }
 
   return debts.map((key, value) => MapEntry(key, roundCurrency(value)));
 }
 
-Map<String, double> applyAdmissionPolicy({
+// Rounds each participant's share up to the next whole won so the organizer keeps the excess.
+_ExpenseSplit? _splitExpense(Expense expense, Set<String> validPeople) {
+  final participantCount = expense.participants.where(validPeople.contains).length;
+  if (participantCount == 0) {
+    return null;
+  }
+
+  final ceiledShare = (expense.amount / participantCount).ceilToDouble();
+  final excess = ceiledShare * participantCount - expense.amount;
+  return _ExpenseSplit(ceiledShare, excess);
+}
+
+class _ExpenseSplit {
+  const _ExpenseSplit(this.ceiledShare, this.excess);
+
+  final double ceiledShare;
+  final double excess;
+}
+
+// Charges the admission fee to each round's chosen payers, crediting it directly to the organizer.
+Map<String, double> applyAdmissionPolicyPerRound({
   required List<Expense> expenses,
   required AdmissionPolicy policy,
   required List<String> memberNames,
+  required Map<int, List<String>> roundChargedMembersByRound,
+  required String organizerName,
 }) {
-  final baseBalances = calculateBalances(expenses, memberNames);
-  final applicableMembers = policy.applicableMembers(memberNames);
-  final totalExpenseAmount = roundCurrency(
-    expenses.fold<double>(0, (sum, expense) => sum + expense.amount),
-  );
+  final balances = calculateBalances(expenses, memberNames);
 
-  if (!policy.enabled ||
-      policy.feeAmount <= 0 ||
-      applicableMembers.isEmpty ||
-      totalExpenseAmount <= 0) {
-    return baseBalances;
+  if (!policy.enabled || policy.feeAmount <= 0 || !memberNames.contains(organizerName)) {
+    return balances;
   }
 
-  final rawCredits = calculateCredits(expenses, memberNames);
-  final rawDebts = calculateDebts(expenses, memberNames);
-  final chargedMembers = applicableMembers.toSet();
-  final nonChargedMembers =
-      memberNames.where((member) => !chargedMembers.contains(member)).toList();
-  final admissionTotal = roundCurrency(policy.feeAmount * chargedMembers.length);
-  final rawNonChargedTotal = roundCurrency(
-    nonChargedMembers.fold<double>(
-      0,
-      (sum, member) => sum + (rawDebts[member] ?? 0),
-    ),
-  );
+  final validNames = memberNames.toSet();
+  var organizerCredit = 0.0;
 
-  if (admissionTotal > totalExpenseAmount || rawNonChargedTotal <= 0) {
-    return baseBalances;
+  for (final chargedMembers in roundChargedMembersByRound.values) {
+    for (final member in chargedMembers.where(validNames.contains)) {
+      if (member == organizerName) {
+        continue;
+      }
+
+      balances[member] = roundCurrency((balances[member] ?? 0) - policy.feeAmount);
+      organizerCredit += policy.feeAmount;
+    }
   }
 
-  final remainingTotal = roundCurrency(totalExpenseAmount - admissionTotal);
-  final scaleFactor = remainingTotal / rawNonChargedTotal;
-  final adjustedBalances = <String, double>{for (final member in memberNames) member: 0};
+  balances[organizerName] = roundCurrency((balances[organizerName] ?? 0) + organizerCredit);
 
-  for (final member in memberNames) {
-    final adjustedDebt = chargedMembers.contains(member)
-        ? policy.feeAmount
-        : (rawDebts[member] ?? 0) * scaleFactor;
-    adjustedBalances[member] =
-        roundCurrency((rawCredits[member] ?? 0) - adjustedDebt);
-  }
-
-  return adjustedBalances;
+  return balances;
 }
 
 List<Settlement> generateSettlements(Map<String, double> balances) {
@@ -153,6 +157,31 @@ List<Settlement> generateSettlements(Map<String, double> balances) {
 
     if (debtor.amount <= 0.01) {
       debtorIndex++;
+    }
+  }
+
+  return settlements;
+}
+
+// Everyone settles directly with the organizer instead of matching arbitrary creditor/debtor pairs.
+List<Settlement> generateOrganizerSettlements(Map<String, double> balances, String organizerName) {
+  if (!balances.containsKey(organizerName)) {
+    return generateSettlements(balances);
+  }
+
+  final settlements = <Settlement>[];
+  final memberNames = balances.keys.toList()..sort();
+
+  for (final member in memberNames) {
+    if (member == organizerName) {
+      continue;
+    }
+
+    final amount = roundCurrency(balances[member] ?? 0);
+    if (amount > 0.01) {
+      settlements.add(Settlement(from: organizerName, to: member, amount: amount));
+    } else if (amount < -0.01) {
+      settlements.add(Settlement(from: member, to: organizerName, amount: -amount));
     }
   }
 

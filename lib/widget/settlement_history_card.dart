@@ -30,8 +30,8 @@ class SettlementHistoryCard extends StatelessWidget {
                         expenses: record.expenses,
                         drinkOrders: record.drinkOrders,
                         roundMembersByRound: record.roundMembersByRound,
-                        roundExemptMembersByRound:
-                            record.roundExemptMembersByRound,
+                        roundExemptMembersByRound: record.roundExemptMembersByRound,
+                        roundMemoByRound: record.roundMemoByRound,
                       );
 
                       return Container(
@@ -48,66 +48,35 @@ class SettlementHistoryCard extends StatelessWidget {
                             Text(record.people.map((member) => member.name).join(', ')),
                             if (roundSummaries.isNotEmpty) ...[
                               const SizedBox(height: 10),
-                              Text(
-                                l10n.text('historyRoundSectionTitle'),
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
+                              Text(l10n.text('historyRoundSectionTitle'), style: const TextStyle(fontWeight: FontWeight.w700)),
                               const SizedBox(height: 8),
                               ...roundSummaries.map(
                                 (summary) => Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
                                   child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         l10n.format('roundSummaryLabel', {
-                                          'round': l10n.format('roundLabel', {
-                                            'round':
-                                                summary.roundNumber.toString(),
-                                          }),
-                                          'amount': formatCurrency(
-                                            summary.total,
-                                          ),
+                                          'round': l10n.format('roundLabel', {'round': summary.roundNumber.toString()}),
+                                          'amount': formatCurrency(summary.total),
                                         }),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                        style: const TextStyle(fontWeight: FontWeight.w600),
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        l10n.format(
-                                          'roundMembersSummaryCompactLabel',
-                                          {
-                                            'members': summary.members.isEmpty
-                                                ? '-'
-                                                : summary.members.join(', '),
-                                          },
-                                        ),
-                                      ),
-                                      Text(
-                                        l10n.format('roundExpenseAmountLabel', {
-                                          'amount': formatCurrency(
-                                            summary.expenseTotal,
-                                          ),
+                                        l10n.format('roundMembersSummaryCompactLabel', {
+                                          'members': summary.members.isEmpty ? '-' : summary.members.join(', '),
                                         }),
                                       ),
-                                      Text(
-                                        l10n.format('roundDrinkAmountLabel', {
-                                          'amount': formatCurrency(
-                                            summary.drinkTotal,
-                                          ),
-                                        }),
-                                      ),
+                                      Text(l10n.format('roundExpenseAmountLabel', {'amount': formatCurrency(summary.expenseTotal)})),
+                                      Text(l10n.format('roundDrinkAmountLabel', {'amount': formatCurrency(summary.drinkTotal)})),
                                       if (summary.exemptMembers.isNotEmpty)
-                                        Text(
-                                          l10n.format(
-                                            'roundExemptSummaryCompactLabel',
-                                            {
-                                              'members': summary.exemptMembers
-                                                  .join(', '),
-                                            },
-                                          ),
+                                        Text(l10n.format('roundExemptSummaryCompactLabel', {'members': summary.exemptMembers.join(', ')})),
+                                      if (summary.memo.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 4),
+                                          child: Text(l10n.format('roundMemoSummaryLabel', {'memo': summary.memo})),
                                         ),
                                     ],
                                   ),
@@ -115,8 +84,7 @@ class SettlementHistoryCard extends StatelessWidget {
                               ),
                             ],
                             const SizedBox(height: 10),
-                            if (record.settlements.isEmpty &&
-                                record.participationFeeByMember.isEmpty)
+                            if (record.settlements.isEmpty && record.participationFeeByMember.isEmpty)
                               Text(l10n.text('allSettled'))
                             else ...[
                               ...record.settlements.map(
@@ -135,10 +103,7 @@ class SettlementHistoryCard extends StatelessWidget {
                                 (entry) => Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
                                   child: Text(
-                                    l10n.format('participationPayLabel', {
-                                      'member': entry.key,
-                                      'amount': formatCurrency(entry.value),
-                                    }),
+                                    l10n.format('participationPayLabel', {'member': entry.key, 'amount': formatCurrency(entry.value)}),
                                   ),
                                 ),
                               ),

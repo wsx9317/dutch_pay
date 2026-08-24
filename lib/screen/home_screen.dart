@@ -13,12 +13,10 @@ import '../widget/account_share_card.dart';
 import '../widget/balance_summary_card.dart';
 import '../widget/current_entries_card.dart';
 import '../widget/drink_order_form_card.dart';
-import '../widget/expense_form_card.dart';
 import '../widget/people_section_card.dart';
 import '../widget/round_section_card.dart';
 import '../widget/session_action_card.dart';
 import '../widget/settlement_history_card.dart';
-import '../widget/settlement_summary_card.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -202,35 +200,26 @@ class _HomeScreenState extends State<HomeScreen> {
                 RoundSectionCard(
                   roundNumber: provider.currentRoundNumber,
                   people: provider.people,
-                  selectedMembers: provider.currentRoundMembers,
-                  exemptMembers: provider.currentRoundExemptMembers,
-                  onToggleMember: (name) {
-                    final changed = provider.toggleCurrentRoundMember(name);
+                  roundMembersByRound: provider.roundMembersByRound,
+                  roundExemptMembersByRound: provider.roundExemptMembersByRound,
+                  onToggleMember: (round, name) {
+                    final changed = provider.toggleRoundMember(round, name);
                     if (!changed) {
                       _showMessage(l10n.text('selectAtLeastOneRoundMember'));
                     }
                   },
-                  onToggleExemptMember: (name) {
-                    final changed = provider.toggleCurrentRoundExemptMember(name);
+                  onToggleExemptMember: (round, name) {
+                    final changed = provider.toggleRoundExemptMember(round, name);
                     if (!changed) {
                       _showMessage(l10n.text('selectAtLeastOnePayingRoundMember'));
                     }
                   },
                   onNextRound: () {
-                    provider.moveToNextRound();
-                    _showMessage(l10n.format('movedToNextRoundMessage', {'round': provider.currentRoundNumber.toString()}));
-                  },
-                ),
-                const SizedBox(height: 16),
-                ExpenseFormCard(
-                  titleController: _expenseTitleController,
-                  amountController: _amountController,
-                  people: provider.currentRoundChargeMembers,
-                  selectedPayer: provider.selectedPayer,
-                  onPayerChanged: provider.updateSelectedPayer,
-                  onAddExpense: () {
+                    // Next-round doubles as the expense submit action; a shared expense is required first.
+                    final title = _expenseTitleController.text.trim();
                     final amount = parseAmount(_amountController.text);
-                    if (_expenseTitleController.text.trim().isEmpty) {
+
+                    if (title.isEmpty) {
                       _showMessage(l10n.text('emptyExpenseTitle'));
                       return;
                     }
@@ -240,8 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       return;
                     }
 
-                    final added = provider.addExpense(title: _expenseTitleController.text, amount: amount);
-
+                    final added = provider.addExpense(title: title, amount: amount);
                     if (!added) {
                       _showMessage(l10n.text('addMembersFirst'));
                       return;
@@ -249,6 +237,34 @@ class _HomeScreenState extends State<HomeScreen> {
 
                     _expenseTitleController.clear();
                     _amountController.clear();
+
+                    provider.moveToNextRound();
+                    _showMessage(l10n.format('movedToNextRoundMessage', {'round': provider.currentRoundNumber.toString()}));
+                  },
+                  expenses: provider.expenses,
+                  drinkOrders: provider.drinkOrders,
+                  includeDrinkOrders: provider.isAlcoholMeeting,
+                  roundMemberCandidates: provider.roundMemberCandidates,
+                  onUpdateExpense: (expense, amount, participants) {
+                    final updated = provider.updateExpense(expense, amount: amount, participants: participants);
+                    _showMessage(updated ? l10n.text('entryUpdated') : l10n.text('invalidAmount'));
+                  },
+                  onUpdateDrinkOrder: (order, quantity, unitPrice, participants) {
+                    final updated = provider.updateDrinkOrder(order, quantity: quantity, unitPrice: unitPrice, participants: participants);
+                    _showMessage(updated ? l10n.text('entryUpdated') : l10n.text('invalidDrinkOrder'));
+                  },
+                  expenseTitleController: _expenseTitleController,
+                  amountController: _amountController,
+                  roundMemo: provider.roundMemo,
+                  onUpdateRoundMemo: provider.updateRoundMemo,
+                  admissionFeeEnabled: provider.admissionPolicy.enabled,
+                  feeAmount: provider.admissionPolicy.feeAmount,
+                  roundChargedMembersByRound: provider.roundChargedMembersByRound,
+                  onToggleChargedMember: (round, name) {
+                    final changed = provider.toggleRoundChargedMember(round, name);
+                    if (!changed) {
+                      _showMessage(l10n.text('selectAtLeastOneRoundMember'));
+                    }
                   },
                 ),
                 if (provider.isAlcoholMeeting) ...[
@@ -302,15 +318,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   expenses: provider.expenses,
                   drinkOrders: provider.drinkOrders,
                   includeDrinkOrders: provider.isAlcoholMeeting,
-                  admissionPolicy: provider.admissionPolicy,
-                  memberNames: provider.memberNames,
+                  participationFeeByMember: provider.participationFeeByMember,
                 ),
                 const SizedBox(height: 16),
                 Text(l10n.text('summarySectionTitle'), style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
-                BalanceSummaryCard(balances: provider.balances, people: provider.people),
-                const SizedBox(height: 16),
-                SettlementSummaryCard(settlements: provider.settlements, participationFeeByMember: provider.participationFeeByMember),
+                BalanceSummaryCard(balances: provider.balances, people: provider.people, isAlcoholMeeting: provider.isAlcoholMeeting),
                 const SizedBox(height: 16),
                 AccountShareCard(
                   holderController: _holderController,

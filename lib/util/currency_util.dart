@@ -1,7 +1,8 @@
 import 'package:flutter/services.dart';
 
+// KRW has no minor currency unit, so settlement amounts are rounded to whole won.
 double roundCurrency(double value) {
-  return double.parse(value.toStringAsFixed(2));
+  return value.roundToDouble();
 }
 
 String formatAmount(double amount) {

@@ -9,6 +9,7 @@ class RoundSummary {
     required this.exemptMembers,
     required this.expenseTotal,
     required this.drinkTotal,
+    this.memo = '',
   });
 
   final int roundNumber;
@@ -16,6 +17,7 @@ class RoundSummary {
   final List<String> exemptMembers;
   final double expenseTotal;
   final double drinkTotal;
+  final String memo;
 
   double get total => roundCurrency(expenseTotal + drinkTotal);
 }
@@ -25,6 +27,7 @@ List<RoundSummary> buildRoundSummaries({
   required List<DrinkOrder> drinkOrders,
   Map<int, List<String>> roundMembersByRound = const {},
   Map<int, List<String>> roundExemptMembersByRound = const {},
+  Map<int, String> roundMemoByRound = const {},
 }) {
   final roundNumbers =
       <int>{
@@ -32,6 +35,7 @@ List<RoundSummary> buildRoundSummaries({
           ...drinkOrders.map((order) => order.roundNumber),
           ...roundMembersByRound.keys,
           ...roundExemptMembersByRound.keys,
+          ...roundMemoByRound.keys,
         }.toList()
         ..sort();
 
@@ -54,6 +58,7 @@ List<RoundSummary> buildRoundSummaries({
           exemptMembers: exemptMembers,
           expenseTotal: roundCurrency(roundExpenses.fold<double>(0, (sum, expense) => sum + expense.amount)),
           drinkTotal: roundCurrency(roundDrinkOrders.fold<double>(0, (sum, order) => sum + order.totalPrice)),
+          memo: roundMemoByRound[roundNumber] ?? '',
         );
       })
       .toList(growable: false);

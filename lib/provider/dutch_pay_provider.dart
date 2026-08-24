@@ -30,9 +30,12 @@ class DutchPayProvider extends ChangeNotifier {
   int _currentRoundNumber = 1;
   Set<String> _currentRoundMembers = const {};
   Set<String> _currentRoundExemptMembers = const {};
+  Set<String> _currentRoundChargedMembers = const {};
   bool _isAlcoholMeeting = false;
   Map<int, Set<String>> _roundMembersByRound = const {};
   Map<int, Set<String>> _roundExemptMembersByRound = const {};
+  Map<int, Set<String>> _roundChargedMembersByRound = const {};
+  Map<int, String> _roundMemoByRound = const {};
   String _selectedPayer = '';
   String _selectedDrinkPayer = '';
   String _selectedBeverageType = 'soju';
@@ -56,12 +59,17 @@ class DutchPayProvider extends ChangeNotifier {
   List<Member> get currentRoundMembers => _people.where((member) => _currentRoundMembers.contains(member.name)).toList(growable: false);
   List<Member> get currentRoundExemptMembers =>
       _people.where((member) => _currentRoundExemptMembers.contains(member.name)).toList(growable: false);
+  List<Member> get currentRoundChargedMembers =>
+      _people.where((member) => _currentRoundChargedMembers.contains(member.name)).toList(growable: false);
   List<Member> get currentRoundChargeMembers =>
       currentRoundMembers.where((member) => !_currentRoundExemptMembers.contains(member.name)).toList(growable: false);
   List<Member> get currentRoundDrinkers => currentRoundChargeMembers.where((member) => member.isDrinker).toList(growable: false);
   bool get isAlcoholMeeting => _isAlcoholMeeting;
   Map<int, List<String>> get roundMembersByRound => _serializeRoundStateMap(_roundMembersByRound);
   Map<int, List<String>> get roundExemptMembersByRound => _serializeRoundStateMap(_roundExemptMembersByRound);
+  Map<int, List<String>> get roundChargedMembersByRound => _serializeRoundStateMap(_roundChargedMembersByRound);
+  Map<int, String> get roundMemoByRound => Map.unmodifiable(_roundMemoByRound);
+  String roundMemo(int roundNumber) => _roundMemoByRound[roundNumber] ?? '';
   String get selectedPayer => _selectedPayer;
   String get selectedDrinkPayer => _selectedDrinkPayer;
   String get selectedBeverageType => _selectedBeverageType;
@@ -92,32 +100,62 @@ class DutchPayProvider extends ChangeNotifier {
   double get _effectiveExpenseTotal => effectiveExpenses.fold<double>(0, (sum, expense) => sum + expense.amount);
 
   Map<String, double> get balances {
-    return applyAdmissionPolicy(expenses: effectiveExpenses, policy: _admissionPolicy, memberNames: memberNames);
+    return applyAdmissionPolicyPerRound(
+      expenses: effectiveExpenses,
+      policy: _admissionPolicy,
+      memberNames: memberNames,
+      roundChargedMembersByRound: roundChargedMembersByRound,
+      organizerName: _organizerName,
+    );
   }
 
-  List<Settlement> get settlements => generateSettlements(balances);
+  List<Settlement> get settlements => generateOrganizerSettlements(balances, _organizerName);
   Map<String, double> get participationFeeByMember {
-    if (_effectiveExpenseTotal > 0) {
+    if (_effectiveExpenseTotal > 0 || !_admissionPolicy.enabled || _admissionPolicy.feeAmount <= 0) {
       return const {};
     }
 
-    final dueMembers = _admissionPolicy.applicableMembers(memberNames);
-    return {for (final member in dueMembers) member: _admissionPolicy.feeAmount};
+    final validNames = memberNames.toSet();
+    final due = <String, double>{};
+    for (final chargedMembers in _roundChargedMembersByRound.values) {
+      for (final member in chargedMembers.where((member) => validNames.contains(member) && member != _organizerName)) {
+        due[member] = (due[member] ?? 0) + _admissionPolicy.feeAmount;
+      }
+    }
+
+    return due;
+  }
+
+  // Total admission fee owed across every round's chosen payers (organizer never pays themselves).
+  double get _admissionTotalAcrossRounds {
+    if (!_admissionPolicy.enabled || _admissionPolicy.feeAmount <= 0) {
+      return 0;
+    }
+
+    final validNames = memberNames.toSet();
+    final chargeCount = _roundChargedMembersByRound.values.fold<int>(
+      0,
+      (sum, chargedMembers) => sum + chargedMembers.where((member) => validNames.contains(member) && member != _organizerName).length,
+    );
+
+    return _admissionPolicy.feeAmount * chargeCount;
   }
 
   double get totalSpent {
-    final admissionTotal = _admissionPolicy.totalCost(memberNames);
     if (_effectiveExpenseTotal > 0) {
       return _effectiveExpenseTotal;
     }
 
-    return admissionTotal;
+    return _admissionTotalAcrossRounds;
   }
 
   int get activeEntryCount {
+    final hasChargedMembers = _roundChargedMembersByRound.values.any(
+      (chargedMembers) => chargedMembers.any((member) => memberNames.contains(member) && member != _organizerName),
+    );
     return _expenses.length +
         (_isAlcoholMeeting ? _drinkOrders.length : 0) +
-        (_admissionPolicy.enabled && _admissionPolicy.feeAmount > 0 ? 1 : 0);
+        (_admissionPolicy.enabled && _admissionPolicy.feeAmount > 0 && hasChargedMembers ? 1 : 0);
   }
 
   bool get hasPeople => _people.isNotEmpty;
@@ -131,6 +169,8 @@ class DutchPayProvider extends ChangeNotifier {
     _people = [..._people, Member(name: normalized, isDrinker: isDrinker)];
     _currentRoundMembers = {..._currentRoundMembers, normalized};
     _syncCurrentRoundSnapshot();
+    // A newly added member joins the current round's split immediately, even if entries already exist there.
+    _resyncRoundParticipants(_currentRoundNumber);
 
     if (_selectedPayer.isEmpty) {
       _selectedPayer = normalized;
@@ -178,6 +218,7 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundMembers = nextMembers;
     _sanitizeSelections();
     _syncCurrentRoundSnapshot();
+    _resyncRoundParticipants(_currentRoundNumber);
     _notifyAndPersist();
     return true;
   }
@@ -200,6 +241,109 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundExemptMembers = nextExemptMembers;
     _sanitizeSelections();
     _syncCurrentRoundSnapshot();
+    _resyncRoundParticipants(_currentRoundNumber);
+    _notifyAndPersist();
+    return true;
+  }
+
+  bool toggleCurrentRoundChargedMember(String name) {
+    if (!_currentRoundMembers.contains(name)) {
+      return false;
+    }
+
+    final nextChargedMembers = {..._currentRoundChargedMembers};
+    if (nextChargedMembers.contains(name)) {
+      nextChargedMembers.remove(name);
+    } else {
+      nextChargedMembers.add(name);
+    }
+
+    _currentRoundChargedMembers = nextChargedMembers;
+    _sanitizeSelections();
+    _syncCurrentRoundSnapshot();
+    _notifyAndPersist();
+    return true;
+  }
+
+  // Round-aware wrappers so past rounds' attendance/exemption/fee choices stay editable, not just the active round.
+  bool toggleRoundMember(int round, String name) {
+    if (round == _currentRoundNumber) {
+      return toggleCurrentRoundMember(name);
+    }
+
+    if (!_people.any((member) => member.name == name)) {
+      return false;
+    }
+
+    final members = {...(_roundMembersByRound[round] ?? const <String>{})};
+    if (members.contains(name) && members.length == 1) {
+      return false;
+    }
+
+    if (members.contains(name)) {
+      members.remove(name);
+    } else {
+      members.add(name);
+    }
+
+    _roundMembersByRound = {..._roundMembersByRound, round: members};
+    _roundExemptMembersByRound = {
+      ..._roundExemptMembersByRound,
+      round: {...(_roundExemptMembersByRound[round] ?? const <String>{})}..removeWhere((member) => !members.contains(member)),
+    };
+    _roundChargedMembersByRound = {
+      ..._roundChargedMembersByRound,
+      round: {...(_roundChargedMembersByRound[round] ?? const <String>{})}..removeWhere((member) => !members.contains(member)),
+    };
+    _resyncRoundParticipants(round);
+    _notifyAndPersist();
+    return true;
+  }
+
+  bool toggleRoundExemptMember(int round, String name) {
+    if (round == _currentRoundNumber) {
+      return toggleCurrentRoundExemptMember(name);
+    }
+
+    final members = _roundMembersByRound[round] ?? const <String>{};
+    if (!members.contains(name)) {
+      return false;
+    }
+
+    final exemptMembers = {...(_roundExemptMembersByRound[round] ?? const <String>{})};
+    if (exemptMembers.contains(name)) {
+      exemptMembers.remove(name);
+    } else {
+      if (members.length - exemptMembers.length <= 1) {
+        return false;
+      }
+      exemptMembers.add(name);
+    }
+
+    _roundExemptMembersByRound = {..._roundExemptMembersByRound, round: exemptMembers};
+    _resyncRoundParticipants(round);
+    _notifyAndPersist();
+    return true;
+  }
+
+  bool toggleRoundChargedMember(int round, String name) {
+    if (round == _currentRoundNumber) {
+      return toggleCurrentRoundChargedMember(name);
+    }
+
+    final members = _roundMembersByRound[round] ?? const <String>{};
+    if (!members.contains(name)) {
+      return false;
+    }
+
+    final chargedMembers = {...(_roundChargedMembersByRound[round] ?? const <String>{})};
+    if (chargedMembers.contains(name)) {
+      chargedMembers.remove(name);
+    } else {
+      chargedMembers.add(name);
+    }
+
+    _roundChargedMembersByRound = {..._roundChargedMembersByRound, round: chargedMembers};
     _notifyAndPersist();
     return true;
   }
@@ -209,6 +353,8 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundNumber += 1;
     _currentRoundMembers = {...memberNames};
     _currentRoundExemptMembers = {..._currentRoundExemptMembers};
+    // Participation fee payers must be re-chosen for each new round.
+    _currentRoundChargedMembers = const {};
     _sanitizeSelections();
     _syncCurrentRoundSnapshot();
     _notifyAndPersist();
@@ -245,6 +391,18 @@ class DutchPayProvider extends ChangeNotifier {
     _notifyAndPersist();
   }
 
+  void updateRoundMemo(int roundNumber, String memo) {
+    final trimmed = memo.trim();
+    final updated = {..._roundMemoByRound};
+    if (trimmed.isEmpty) {
+      updated.remove(roundNumber);
+    } else {
+      updated[roundNumber] = trimmed;
+    }
+    _roundMemoByRound = updated;
+    _notifyAndPersist();
+  }
+
   void updateSelectedBeverageType(String beverageType) {
     _selectedBeverageType = beverageType;
     if (beverageType != 'custom') {
@@ -265,23 +423,6 @@ class DutchPayProvider extends ChangeNotifier {
 
   void updateAdmissionFeeAmount(double feeAmount) {
     _admissionPolicy = _admissionPolicy.copyWith(feeAmount: feeAmount);
-    _notifyAndPersist();
-  }
-
-  void toggleChargedMember(String name) {
-    if (!_people.any((member) => member.name == name)) {
-      return;
-    }
-
-    final chargedMembers = [..._admissionPolicy.chargedMembers];
-    if (chargedMembers.contains(name)) {
-      chargedMembers.remove(name);
-    } else {
-      chargedMembers.add(name);
-    }
-
-    chargedMembers.sort();
-    _admissionPolicy = _admissionPolicy.copyWith(chargedMembers: chargedMembers);
     _notifyAndPersist();
   }
 
@@ -335,6 +476,59 @@ class DutchPayProvider extends ChangeNotifier {
     return true;
   }
 
+  bool updateExpense(Expense original, {required double amount, required List<String> participants}) {
+    final index = _expenses.indexOf(original);
+    final normalizedParticipants = participants.toSet().where(memberNames.toSet().contains).toList()..sort();
+
+    if (index < 0 || amount <= 0 || normalizedParticipants.isEmpty) {
+      return false;
+    }
+
+    final updated = [..._expenses];
+    updated[index] = Expense(
+      title: original.title,
+      payer: original.payer,
+      amount: amount,
+      participants: normalizedParticipants,
+      roundNumber: original.roundNumber,
+    );
+    _expenses = updated;
+    _notifyAndPersist();
+    return true;
+  }
+
+  bool updateDrinkOrder(DrinkOrder original, {required int quantity, required double unitPrice, required List<String> participants}) {
+    final index = _drinkOrders.indexOf(original);
+    final normalizedParticipants = participants.toSet().where(memberNames.toSet().contains).toList()..sort();
+
+    if (index < 0 || quantity <= 0 || unitPrice <= 0 || normalizedParticipants.isEmpty) {
+      return false;
+    }
+
+    final updated = [..._drinkOrders];
+    updated[index] = DrinkOrder(
+      beverageType: original.beverageType,
+      quantity: quantity,
+      unitPrice: unitPrice,
+      payer: original.payer,
+      participants: normalizedParticipants,
+      roundNumber: original.roundNumber,
+    );
+    _drinkOrders = updated;
+    _notifyAndPersist();
+    return true;
+  }
+
+  // Members registered for a round when it was active, falling back to everyone for legacy rounds.
+  List<String> roundMemberCandidates(int roundNumber) {
+    final registered = _roundMembersByRound[roundNumber];
+    if (registered != null && registered.isNotEmpty) {
+      return registered.toList()..sort();
+    }
+
+    return memberNames;
+  }
+
   void updateAccountInfo({String? holderName, String? bankName, String? accountNumber}) {
     _accountInfo = _accountInfo.copyWith(holderName: holderName, bankName: bankName, accountNumber: accountNumber);
     _notifyAndPersist();
@@ -363,13 +557,19 @@ class DutchPayProvider extends ChangeNotifier {
     _resetCurrentDraft();
     _hasActiveMeeting = true;
     _organizerName = normalizedOrganizer;
+    // The organizer is always part of the split too, so add them as the first member automatically.
+    _people = [Member(name: normalizedOrganizer, isDrinker: isAlcoholMeeting)];
+    _currentRoundMembers = {normalizedOrganizer};
+    // The meeting organizer always pays, so pre-select them as the default payer.
+    _selectedPayer = normalizedOrganizer;
+    _selectedDrinkPayer = normalizedOrganizer;
     _isAlcoholMeeting = isAlcoholMeeting;
     _mode = effectiveMode;
     _admissionPolicy = AdmissionPolicy(
       enabled: participationFeeEnabled && effectiveParticipationFee > 0,
       feeAmount: effectiveParticipationFee,
-      chargedMembers: const [],
     );
+    _syncCurrentRoundSnapshot();
 
     _notifyAndPersist();
     return true;
@@ -391,6 +591,8 @@ class DutchPayProvider extends ChangeNotifier {
       participationFeeByMember: Map<String, double>.from(participationFeeByMember),
       roundMembersByRound: roundMembersByRound,
       roundExemptMembersByRound: roundExemptMembersByRound,
+      roundMemoByRound: roundMemoByRound,
+      roundChargedMembersByRound: roundChargedMembersByRound,
       accountInfo: _accountInfo,
       totalSpent: totalSpent,
     );
@@ -459,9 +661,12 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundNumber = (draft['currentRoundNumber'] as num?)?.toInt() ?? 1;
     _currentRoundMembers = {...(draft['currentRoundMembers'] as List<dynamic>? ?? const []).map((item) => item.toString())};
     _currentRoundExemptMembers = {...(draft['currentRoundExemptMembers'] as List<dynamic>? ?? const []).map((item) => item.toString())};
+    _currentRoundChargedMembers = {...(draft['currentRoundChargedMembers'] as List<dynamic>? ?? const []).map((item) => item.toString())};
     _isAlcoholMeeting = draft['isAlcoholMeeting'] as bool? ?? false;
     _roundMembersByRound = _parseRoundStateMap(draft['roundMembersByRound'] as Map?);
     _roundExemptMembersByRound = _parseRoundStateMap(draft['roundExemptMembersByRound'] as Map?);
+    _roundChargedMembersByRound = _parseRoundStateMap(draft['roundChargedMembersByRound'] as Map?);
+    _roundMemoByRound = _parseRoundMemoMap(draft['roundMemoByRound'] as Map?);
     _selectedPayer = draft['selectedPayer']?.toString() ?? '';
     _selectedDrinkPayer = draft['selectedDrinkPayer']?.toString() ?? '';
     _selectedBeverageType = draft['selectedBeverageType']?.toString() ?? 'soju';
@@ -483,9 +688,12 @@ class DutchPayProvider extends ChangeNotifier {
       'currentRoundNumber': _currentRoundNumber,
       'currentRoundMembers': _currentRoundMembers.toList()..sort(),
       'currentRoundExemptMembers': _currentRoundExemptMembers.toList()..sort(),
+      'currentRoundChargedMembers': _currentRoundChargedMembers.toList()..sort(),
       'isAlcoholMeeting': _isAlcoholMeeting,
       'roundMembersByRound': roundMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
       'roundExemptMembersByRound': roundExemptMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundChargedMembersByRound': roundChargedMembersByRound.map((key, value) => MapEntry(key.toString(), value)),
+      'roundMemoByRound': roundMemoByRound.map((key, value) => MapEntry(key.toString(), value)),
       'selectedParticipants': memberNames,
       'selectedPayer': _selectedPayer,
       'selectedDrinkPayer': _selectedDrinkPayer,
@@ -506,9 +714,12 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundNumber = 1;
     _currentRoundMembers = const {};
     _currentRoundExemptMembers = const {};
+    _currentRoundChargedMembers = const {};
     _isAlcoholMeeting = false;
     _roundMembersByRound = const {};
     _roundExemptMembersByRound = const {};
+    _roundChargedMembersByRound = const {};
+    _roundMemoByRound = const {};
     _selectedPayer = '';
     _selectedDrinkPayer = '';
     _selectedBeverageType = 'soju';
@@ -520,6 +731,12 @@ class DutchPayProvider extends ChangeNotifier {
   }
 
   void _sanitizeSelections() {
+    // Self-heal sessions started before the organizer was auto-added as a member.
+    if (_hasActiveMeeting && _organizerName.isNotEmpty && !_people.any((member) => member.name == _organizerName)) {
+      _people = [Member(name: _organizerName, isDrinker: _isAlcoholMeeting), ..._people];
+      _currentRoundMembers = {..._currentRoundMembers, _organizerName};
+    }
+
     final validNames = memberNames.toSet();
     final normalizedParticipants = [...validNames]..sort();
     _currentRoundMembers = {..._currentRoundMembers.where(validNames.contains)};
@@ -529,8 +746,20 @@ class DutchPayProvider extends ChangeNotifier {
     _currentRoundExemptMembers = {
       ..._currentRoundExemptMembers.where((member) => validNames.contains(member) && _currentRoundMembers.contains(member)),
     };
+    _currentRoundChargedMembers = {
+      ..._currentRoundChargedMembers.where((member) => validNames.contains(member) && _currentRoundMembers.contains(member)),
+    };
     _roundMembersByRound = _roundMembersByRound.map((round, members) => MapEntry(round, members.where(validNames.contains).toSet()));
     _roundExemptMembersByRound = _roundExemptMembersByRound.map(
+      (round, members) => MapEntry(
+        round,
+        members.where((member) {
+          final roundMembers = _roundMembersByRound[round] ?? const <String>{};
+          return validNames.contains(member) && roundMembers.contains(member);
+        }).toSet(),
+      ),
+    );
+    _roundChargedMembersByRound = _roundChargedMembersByRound.map(
       (round, members) => MapEntry(
         round,
         members.where((member) {
@@ -575,10 +804,9 @@ class DutchPayProvider extends ChangeNotifier {
       _selectedDrinkPayer = currentRoundChargeMembers.isNotEmpty ? currentRoundChargeMembers.first.name : '';
     }
 
-    final validChargedMembers = _admissionPolicy.chargedMembers.where(validNames.contains).toList()..sort();
-
-    _admissionPolicy = _admissionPolicy.copyWith(chargedMembers: validChargedMembers);
     _syncCurrentRoundSnapshot();
+    // Retroactively fold a just-self-healed organizer into this round's already-recorded entries too.
+    _resyncRoundParticipants(_currentRoundNumber);
   }
 
   Map<String, dynamic> _defaultDraftState() {
@@ -590,9 +818,12 @@ class DutchPayProvider extends ChangeNotifier {
       'currentRoundNumber': 1,
       'currentRoundMembers': const <String>[],
       'currentRoundExemptMembers': const [],
+      'currentRoundChargedMembers': const <String>[],
       'isAlcoholMeeting': false,
       'roundMembersByRound': const <String, List<String>>{},
       'roundExemptMembersByRound': const <String, List<String>>{},
+      'roundChargedMembersByRound': const <String, List<String>>{},
+      'roundMemoByRound': const <String, String>{},
       'selectedParticipants': const <String>[],
       'selectedPayer': '',
       'selectedDrinkPayer': '',
@@ -628,6 +859,62 @@ class DutchPayProvider extends ChangeNotifier {
       ..._roundExemptMembersByRound,
       _currentRoundNumber: {..._currentRoundExemptMembers},
     };
+    _roundChargedMembersByRound = {
+      ..._roundChargedMembersByRound,
+      _currentRoundNumber: {..._currentRoundChargedMembers},
+    };
+  }
+
+  // Keeps a round's already-recorded expenses/drink orders in sync with its current member/exempt selection,
+  // so toggling attendance or exemption immediately changes that round's split instead of only affecting future entries.
+  void _resyncRoundParticipants(int round) {
+    final members = _roundMembersByRound[round] ?? const <String>{};
+    final exempt = _roundExemptMembersByRound[round] ?? const <String>{};
+    final chargeMembers = members.difference(exempt).toList()..sort();
+
+    if (chargeMembers.isEmpty) {
+      return;
+    }
+
+    final chargeMemberNames = chargeMembers.toSet();
+    final drinkChargeMembers =
+        _people
+            .where((member) => chargeMemberNames.contains(member.name) && (_mode != SettlementMode.drinkerAware || member.isDrinker))
+            .map((member) => member.name)
+            .toList()
+          ..sort();
+    final drinkParticipants = drinkChargeMembers.isEmpty ? chargeMembers : drinkChargeMembers;
+
+    _expenses = _expenses
+        .map(
+          (expense) =>
+              expense.roundNumber == round
+                  ? Expense(
+                    title: expense.title,
+                    payer: expense.payer,
+                    amount: expense.amount,
+                    participants: chargeMembers,
+                    roundNumber: round,
+                  )
+                  : expense,
+        )
+        .toList(growable: false);
+
+    _drinkOrders = _drinkOrders
+        .map(
+          (order) =>
+              order.roundNumber == round
+                  ? DrinkOrder(
+                    beverageType: order.beverageType,
+                    quantity: order.quantity,
+                    unitPrice: order.unitPrice,
+                    payer: order.payer,
+                    participants: drinkParticipants,
+                    roundNumber: round,
+                  )
+                  : order,
+        )
+        .toList(growable: false);
   }
 
   Map<int, List<String>> _serializeRoundStateMap(Map<int, Set<String>> source) {
@@ -644,5 +931,13 @@ class DutchPayProvider extends ChangeNotifier {
       (key, value) =>
           MapEntry(int.tryParse(key.toString()) ?? 1, {...(value as List<dynamic>? ?? const []).map((item) => item.toString())}),
     );
+  }
+
+  Map<int, String> _parseRoundMemoMap(Map? json) {
+    if (json == null) {
+      return const <int, String>{};
+    }
+
+    return json.map((key, value) => MapEntry(int.tryParse(key.toString()) ?? 1, value.toString()));
   }
 }

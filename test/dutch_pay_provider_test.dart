@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dutch_pay/model/settlement_mode.dart';
 import 'package:dutch_pay/provider/dutch_pay_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +99,73 @@ void main() {
       expect(provider.balances['Alice'], 20000);
       expect(provider.balances['Bob'], -10000);
       expect(provider.balances['Chris'], -10000);
+    });
+
+    test('includes a member added after the expense already exists in the same round', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      provider.startMeeting(isAlcoholMeeting: false, participationFee: 0, organizerName: 'Alice');
+      provider.addPerson('Bob', isDrinker: false);
+
+      final added = provider.addExpense(title: '1차 안주', amount: 30000);
+      provider.addPerson('Chris', isDrinker: false);
+
+      expect(added, isTrue);
+      expect(provider.expenses.single.participants, ['Alice', 'Bob', 'Chris']);
+      expect(provider.balances['Alice'], 20000);
+      expect(provider.balances['Bob'], -10000);
+      expect(provider.balances['Chris'], -10000);
+    });
+
+    test('self-heals a legacy session where the organizer was never added as a member', () async {
+      final legacyDraft = {
+        'mode': 'equal',
+        'people': [
+          {'name': 'Guri', 'isDrinker': false},
+          {'name': 'Sangwon', 'isDrinker': false},
+        ],
+        'expenses': [
+          {
+            'title': '1차 안주',
+            'payer': 'Dongpung',
+            'amount': 30000.0,
+            'participants': ['Guri', 'Sangwon'],
+            'roundNumber': 1,
+          },
+        ],
+        'drinkOrders': const <Map<String, dynamic>>[],
+        'currentRoundNumber': 1,
+        'currentRoundMembers': ['Guri', 'Sangwon'],
+        'currentRoundExemptMembers': const <String>[],
+        'currentRoundChargedMembers': const <String>[],
+        'isAlcoholMeeting': false,
+        'roundMembersByRound': {
+          '1': ['Guri', 'Sangwon'],
+        },
+        'roundExemptMembersByRound': const <String, List<String>>{},
+        'roundChargedMembersByRound': const <String, List<String>>{},
+        'roundMemoByRound': const <String, String>{},
+        'selectedPayer': 'Dongpung',
+        'selectedDrinkPayer': '',
+        'selectedBeverageType': 'soju',
+        'customBeverageName': '',
+        'admissionPolicy': {'enabled': false, 'feeAmount': 0},
+        'accountInfo': const <String, String>{},
+        'locale': 'ko',
+        'hasActiveMeeting': true,
+        'organizerName': 'Dongpung',
+      };
+      SharedPreferences.setMockInitialValues({'dutch_pay_draft_v2': json.encode(legacyDraft)});
+
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      expect(provider.people.map((member) => member.name), contains('Dongpung'));
+      expect(provider.expenses.single.participants, ['Dongpung', 'Guri', 'Sangwon']);
+      expect(provider.balances['Dongpung'], 20000);
+      expect(provider.balances['Guri'], -10000);
+      expect(provider.balances['Sangwon'], -10000);
     });
 
     test('supports continuing into the next round with different members', () async {
@@ -212,7 +281,7 @@ void main() {
       provider.addPerson('Bob', isDrinker: true);
       provider.updateAdmissionEnabled(true);
       provider.updateAdmissionFeeAmount(10000);
-      provider.toggleChargedMember('Bob');
+      provider.toggleCurrentRoundChargedMember('Bob');
 
       expect(provider.balances['Alice'], 0);
       expect(provider.balances['Bob'], 0);
@@ -224,24 +293,22 @@ void main() {
       final provider = DutchPayProvider();
       await provider.ready;
 
-      await provider.clearCurrentSession();
+      provider.startMeeting(isAlcoholMeeting: false, participationFee: 10000, organizerName: 'Alice', participationFeeEnabled: true);
       provider.addPerson('Alice', isDrinker: true);
       provider.addPerson('Bob', isDrinker: true);
-      provider.updateAdmissionEnabled(true);
-      provider.updateAdmissionFeeAmount(10000);
-      provider.toggleChargedMember('Bob');
+      provider.toggleCurrentRoundChargedMember('Bob');
 
       final added = provider.addExpense(title: 'Total bill', amount: 50000);
 
       expect(added, isTrue);
       expect(provider.totalSpent, 50000);
-      expect(provider.balances['Alice'], 10000);
-      expect(provider.balances['Bob'], -10000);
+      expect(provider.balances['Alice'], 35000);
+      expect(provider.balances['Bob'], -35000);
       expect(provider.participationFeeByMember, isEmpty);
       expect(provider.settlements, hasLength(1));
       expect(provider.settlements.single.from, 'Bob');
       expect(provider.settlements.single.to, 'Alice');
-      expect(provider.settlements.single.amount, 10000);
+      expect(provider.settlements.single.amount, 35000);
     });
 
     test('applies participation fee only to selected members', () async {
@@ -254,7 +321,7 @@ void main() {
       provider.addPerson('Chris', isDrinker: false);
       provider.updateAdmissionEnabled(true);
       provider.updateAdmissionFeeAmount(5000);
-      provider.toggleChargedMember('Chris');
+      provider.toggleCurrentRoundChargedMember('Chris');
 
       expect(provider.balances['Alice'], 0);
       expect(provider.balances['Bob'], 0);
@@ -272,7 +339,7 @@ void main() {
       provider.addPerson('Bob', isDrinker: false);
       provider.updateAdmissionEnabled(true);
       provider.updateAdmissionFeeAmount(3000);
-      provider.toggleChargedMember('Bob');
+      provider.toggleCurrentRoundChargedMember('Bob');
 
       final saved = await provider.completeSettlementAndReset();
 

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../common/app_localizations.dart';
-import '../model/admission_policy.dart';
 import '../model/drink_order.dart';
 import '../model/expense.dart';
 import '../util/beverage_util.dart';
@@ -13,23 +12,20 @@ class CurrentEntriesCard extends StatelessWidget {
     required this.expenses,
     required this.drinkOrders,
     required this.includeDrinkOrders,
-    required this.admissionPolicy,
-    required this.memberNames,
+    required this.participationFeeByMember,
     super.key,
   });
 
   final List<Expense> expenses;
   final List<DrinkOrder> drinkOrders;
   final bool includeDrinkOrders;
-  final AdmissionPolicy admissionPolicy;
-  final List<String> memberNames;
+  final Map<String, double> participationFeeByMember;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final hasDrinkOrders = includeDrinkOrders && drinkOrders.isNotEmpty;
-    final hasAdmissionEntry = admissionPolicy.enabled && admissionPolicy.feeAmount > 0;
-    final participationMembers = admissionPolicy.applicableMembers(memberNames);
+    final hasAdmissionEntry = participationFeeByMember.isNotEmpty;
 
     return SectionCard(
       title: l10n.text('currentEntriesTitle'),
@@ -66,8 +62,8 @@ class CurrentEntriesCard extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.confirmation_number_outlined),
                       title: Text(l10n.text('participationFeeEntryTitle')),
-                      subtitle: Text(participationMembers.join(', ')),
-                      trailing: Text(formatCurrency(admissionPolicy.totalCost(memberNames))),
+                      subtitle: Text(participationFeeByMember.keys.join(', ')),
+                      trailing: Text(formatCurrency(participationFeeByMember.values.fold<double>(0, (sum, fee) => sum + fee))),
                     ),
                 ],
               ),

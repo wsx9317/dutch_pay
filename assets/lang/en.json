@@ -34,6 +34,7 @@
   "participationRuleDescription": "Automatically apply an entry fee even when someone skips food or alcohol.",
   "participationFeeLabel": "Entry fee per person",
   "chargedMembersLabel": "Members who should pay the entry fee",
+  "chargedMembersRoundLabel": "Entry fee payers for {round}",
   "participationPreviewLabel": "Participation fee applies to: {members} / Total fee: {total}",
   "participationFeeEntryTitle": "Participation fee",
   "participationPayLabel": "{member} should pay the participation fee: {amount}",
@@ -120,5 +121,15 @@
   "localeButton": "KO",
   "totalSpentLabel": "Total spent",
   "memberCountLabel": "Members",
-  "expenseCountLabel": "Expenses"
+  "expenseCountLabel": "Expenses",
+  "noEntriesForRound": "No entries were added for this round.",
+  "editExpenseTitle": "Edit expense",
+  "editDrinkOrderTitle": "Edit drink order",
+  "participantsLabel": "Split with",
+  "saveButton": "Save",
+  "cancelButton": "Cancel",
+  "entryUpdated": "Updated.",
+  "roundMemoLabel": "Round memo",
+  "roundMemoHint": "Leave a note about this round.",
+  "roundMemoSummaryLabel": "Memo: {memo}"
 }
