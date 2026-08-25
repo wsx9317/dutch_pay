@@ -35,7 +35,7 @@ class SessionActionCard extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: onClearCurrent,
               icon: const Icon(Icons.delete_sweep_rounded),
-              label: Text(l10n.text('clearCurrentButton')),
+              label: const Text('모임 삭제 후 나가기'),
             ),
           ),
         ],

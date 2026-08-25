@@ -15,6 +15,26 @@ List<Expense> buildEffectiveExpenses({
     return effectiveExpenses;
   }
 
+  // A round's entered total already includes alcohol.  Alcohol is therefore
+  // carved out of the round total before it is split among all attendees.
+  final alcoholByRound = <int, double>{};
+  for (final order in drinkOrders) {
+    alcoholByRound[order.roundNumber] = (alcoholByRound[order.roundNumber] ?? 0) + order.totalPrice;
+  }
+  for (final entry in alcoholByRound.entries) {
+    final index = effectiveExpenses.indexWhere((expense) => expense.roundNumber == entry.key);
+    if (index >= 0) {
+      final total = effectiveExpenses[index];
+      effectiveExpenses[index] = Expense(
+        title: total.title,
+        payer: total.payer,
+        amount: (total.amount - entry.value).clamp(0, double.infinity).toDouble(),
+        participants: total.participants,
+        roundNumber: total.roundNumber,
+      );
+    }
+  }
+
   effectiveExpenses.addAll(
     drinkOrders.map(
       (order) => Expense(

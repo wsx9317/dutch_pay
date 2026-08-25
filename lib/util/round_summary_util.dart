@@ -19,7 +19,9 @@ class RoundSummary {
   final double drinkTotal;
   final String memo;
 
-  double get total => roundCurrency(expenseTotal + drinkTotal);
+  // expenseTotal is the receipt total entered for this round. It already
+  // includes alcohol; drinkTotal is only a settlement split, not extra spend.
+  double get total => roundCurrency(expenseTotal);
 }
 
 List<RoundSummary> buildRoundSummaries({

@@ -18,6 +18,7 @@ abstract final class ShareUtil {
     required Map<String, double> participationFeeByMember,
     required Map<int, List<String>> roundMembersByRound,
     required Map<int, List<String>> roundExemptMembersByRound,
+    required Map<int, List<String>> roundChargedMembersByRound,
   }) async {
     final roundSummaries = buildRoundSummaries(
       expenses: expenses,
@@ -27,28 +28,24 @@ abstract final class ShareUtil {
     );
     final buffer =
         StringBuffer()
-          ..writeln(localizations.text('shareHeader'))
+          ..writeln('모임 정산 안내')
           ..writeln()
-          ..writeln('[${localizations.text('shareAccountSection')}]')
-          ..writeln('${localizations.text('holderNameLabel')}: ${accountInfo.holderName}')
-          ..writeln('${localizations.text('bankNameLabel')}: ${accountInfo.bankName}')
-          ..writeln('${localizations.text('accountNumberLabel')}: ${accountInfo.accountNumber}')
+          ..writeln('[입금 계좌]')
+          ..writeln(accountInfo.holderName)
+          ..writeln('${accountInfo.bankName} ${accountInfo.accountNumber}')
           ..writeln()
-          ..writeln('[${localizations.text('shareRoundsSection')}]');
+          ..writeln('[차수별 내역]');
 
     if (roundSummaries.isEmpty) {
       buffer.writeln(localizations.text('noCurrentEntries'));
     } else {
       for (final summary in roundSummaries) {
-        buffer.writeln(
-          '- ${localizations.format('roundSummaryLabel', {'round': localizations.format('roundLabel', {'round': summary.roundNumber.toString()}), 'amount': formatCurrency(summary.total)})}',
-        );
-        buffer.writeln(
-          '  ${localizations.format('roundMembersSummaryCompactLabel', {'members': summary.members.isEmpty ? '-' : summary.members.join(', ')})}',
-        );
-        if (summary.exemptMembers.isNotEmpty) {
+        buffer.writeln('- ${summary.roundNumber}차 · 총 ${formatCurrency(summary.total)}');
+        buffer.writeln('  참석: ${summary.members.isEmpty ? '-' : summary.members.join(', ')}');
+        final feePayers = roundChargedMembersByRound[summary.roundNumber] ?? const <String>[];
+        if (feePayers.isNotEmpty) {
           buffer.writeln(
-           '  ${localizations.format('roundExemptSummaryCompactLabel', {'members': summary.exemptMembers.join(', ')})}',
+           '  참가비: ${feePayers.join(', ')}',
           );
         }
       }
@@ -56,19 +53,14 @@ abstract final class ShareUtil {
 
     buffer
       ..writeln()
-          ..writeln('[${localizations.text('shareSettlementSection')}]');
+          ..writeln('[정산 내용]');
 
     if (settlements.isEmpty && participationFeeByMember.isEmpty) {
       buffer.writeln(localizations.text('shareEmptySettlement'));
     } else {
-      for (final settlement in settlements) {
+      for (final settlement in settlements.where((item) => item.to == accountInfo.holderName)) {
         buffer.writeln(
-          '- ${localizations.format('transferToLabel', {'from': settlement.from, 'to': settlement.to, 'amount': formatCurrency(settlement.amount)})}',
-        );
-      }
-      for (final entry in participationFeeByMember.entries) {
-        buffer.writeln(
-          '- ${localizations.format('participationPayLabel', {'member': entry.key, 'amount': formatCurrency(entry.value)})}',
+          '- ${settlement.from} : ${formatCurrency(settlement.amount)}',
         );
       }
     }

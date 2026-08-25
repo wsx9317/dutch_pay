@@ -195,6 +195,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     _personController.clear();
                   },
                   onToggleMemberDrinker: provider.toggleMemberDrinker,
+                  onRenameMember: (oldName, newName) {
+                    final changed = provider.renameMember(oldName, newName);
+                    if (!changed) _showMessage('이름이 비어 있거나 이미 사용 중입니다.');
+                    return changed;
+                  },
                 ),
                 const SizedBox(height: 16),
                 RoundSectionCard(
@@ -353,6 +358,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       participationFeeByMember: provider.participationFeeByMember,
                       roundMembersByRound: provider.roundMembersByRound,
                       roundExemptMembersByRound: provider.roundExemptMembersByRound,
+                      roundChargedMembersByRound: provider.roundChargedMembersByRound,
                     );
                   },
                 ),
@@ -368,6 +374,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     _showMessage(l10n.text('saveAndResetSuccess'));
                   },
                   onClearCurrent: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('이 모임을 삭제하고 나갈까요?'),
+                        content: const Text('참석자, 차수별 내역, 술 목록, 정산 정보가 모두 삭제되며 복구할 수 없습니다.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('취소')),
+                          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('삭제 후 나가기')),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true) return;
                     final cleared = await provider.clearCurrentSession();
                     if (!cleared) {
                       _showMessage(l10n.text('nothingToClear'));
@@ -375,6 +393,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
 
                     _showMessage(l10n.text('clearCurrentSuccess'));
+                    if (context.mounted) {
+                      Navigator.of(context).pushReplacementNamed(MeetingSetupScreen.routeName);
+                    }
                   },
                 ),
                 const SizedBox(height: 16),

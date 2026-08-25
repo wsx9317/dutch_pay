@@ -22,7 +22,6 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
   late final TextEditingController _organizerController;
   bool _isAlcoholMeeting = false;
   bool _isParticipationFeeEnabled = false;
-  SettlementMode _selectedSettlementMode = SettlementMode.equal;
 
   @override
   void initState() {
@@ -30,7 +29,6 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
     final provider = context.read<DutchPayProvider>();
     _isAlcoholMeeting = provider.isAlcoholMeeting;
     _isParticipationFeeEnabled = provider.admissionPolicy.enabled;
-    _selectedSettlementMode = provider.mode;
     _participationFeeController = TextEditingController(
       text: provider.admissionPolicy.feeAmount > 0 ? formatAmount(provider.admissionPolicy.feeAmount) : '',
     );
@@ -115,44 +113,15 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
                         const SizedBox(height: 14),
                         SwitchListTile.adaptive(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.text('alcoholMeetingEnabled')),
-                          subtitle: Text(l10n.text('alcoholMeetingDescription')),
+                          title: const Text('술 별도 정산하기'),
+                          subtitle: const Text('술값은 음주자만, 안주·공통 금액은 참석자 전체가 나눠 냅니다.'),
                           value: _isAlcoholMeeting,
                           onChanged: (value) {
                             setState(() {
                               _isAlcoholMeeting = value;
-                              if (!value) {
-                                _selectedSettlementMode = SettlementMode.equal;
-                              }
                             });
                           },
                         ),
-                        if (_isAlcoholMeeting) ...[
-                          RadioListTile<SettlementMode>(
-                            contentPadding: EdgeInsets.zero,
-                            value: SettlementMode.equal,
-                            groupValue: _selectedSettlementMode,
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _selectedSettlementMode = value);
-                              }
-                            },
-                            title: Text(l10n.text('modeEqualTitle')),
-                            subtitle: Text(l10n.text('modeEqualDescription')),
-                          ),
-                          RadioListTile<SettlementMode>(
-                            contentPadding: EdgeInsets.zero,
-                            value: SettlementMode.drinkerAware,
-                            groupValue: _selectedSettlementMode,
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _selectedSettlementMode = value);
-                              }
-                            },
-                            title: Text(l10n.text('modeDrinkerTitle')),
-                            subtitle: Text(l10n.text('modeDrinkerDescription')),
-                          ),
-                        ],
                         const SizedBox(height: 8),
                         SwitchListTile.adaptive(
                           contentPadding: EdgeInsets.zero,
@@ -202,7 +171,7 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
                                 participationFee: _isParticipationFeeEnabled ? fee : 0,
                                 organizerName: _organizerController.text,
                                 participationFeeEnabled: _isParticipationFeeEnabled,
-                                settlementMode: _selectedSettlementMode,
+                                settlementMode: _isAlcoholMeeting ? SettlementMode.drinkerAware : SettlementMode.equal,
                               );
 
                               if (!created) {

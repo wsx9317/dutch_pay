@@ -199,6 +199,49 @@ class DutchPayProvider extends ChangeNotifier {
     _notifyAndPersist();
   }
 
+  /// Renames a member everywhere in the active meeting, including past rounds
+  /// and already-entered payments. Stored settlement history is intentionally
+  /// not changed.
+  bool renameMember(String oldName, String newName) {
+    final normalized = newName.trim();
+    if (normalized.isEmpty || normalized == oldName ||
+        _people.any((member) => member.name == normalized)) {
+      return false;
+    }
+    final index = _people.indexWhere((member) => member.name == oldName);
+    if (index < 0) return false;
+
+    _people = [..._people]..[index] = _people[index].copyWith(name: normalized);
+    List<String> replaceNames(List<String> names) => names.map((name) => name == oldName ? normalized : name).toList()..sort();
+    Set<String> replaceSet(Set<String> names) => names.map((name) => name == oldName ? normalized : name).toSet();
+    _currentRoundMembers = replaceSet(_currentRoundMembers);
+    _currentRoundExemptMembers = replaceSet(_currentRoundExemptMembers);
+    _currentRoundChargedMembers = replaceSet(_currentRoundChargedMembers);
+    _roundMembersByRound = _roundMembersByRound.map((round, names) => MapEntry(round, replaceSet(names)));
+    _roundExemptMembersByRound = _roundExemptMembersByRound.map((round, names) => MapEntry(round, replaceSet(names)));
+    _roundChargedMembersByRound = _roundChargedMembersByRound.map((round, names) => MapEntry(round, replaceSet(names)));
+    _expenses = _expenses.map((expense) => Expense(
+      title: expense.title,
+      payer: expense.payer == oldName ? normalized : expense.payer,
+      amount: expense.amount,
+      participants: replaceNames(expense.participants),
+      roundNumber: expense.roundNumber,
+    )).toList();
+    _drinkOrders = _drinkOrders.map((order) => DrinkOrder(
+      beverageType: order.beverageType,
+      quantity: order.quantity,
+      unitPrice: order.unitPrice,
+      payer: order.payer == oldName ? normalized : order.payer,
+      participants: replaceNames(order.participants),
+      roundNumber: order.roundNumber,
+    )).toList();
+    if (_selectedPayer == oldName) _selectedPayer = normalized;
+    if (_selectedDrinkPayer == oldName) _selectedDrinkPayer = normalized;
+    if (_organizerName == oldName) _organizerName = normalized;
+    _notifyAndPersist();
+    return true;
+  }
+
   bool toggleCurrentRoundMember(String name) {
     if (!_people.any((member) => member.name == name)) {
       return false;
@@ -429,8 +472,11 @@ class DutchPayProvider extends ChangeNotifier {
   bool addExpense({required String title, required double amount}) {
     final normalizedTitle = title.trim();
     final participants = currentRoundChargeMembers.map((member) => member.name).toList()..sort();
+    final alcoholTotal = _drinkOrders
+        .where((order) => order.roundNumber == _currentRoundNumber)
+        .fold<double>(0, (sum, order) => sum + order.totalPrice);
 
-    if (normalizedTitle.isEmpty || amount <= 0 || participants.isEmpty || _selectedPayer.isEmpty) {
+    if (normalizedTitle.isEmpty || amount <= 0 || amount < alcoholTotal || participants.isEmpty || _selectedPayer.isEmpty) {
       return false;
     }
 
