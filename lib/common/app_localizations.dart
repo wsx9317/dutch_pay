@@ -8,21 +8,14 @@ class AppLocalizations {
 
   final Locale locale;
 
-  static const supportedLocales = <Locale>[
-    Locale('ko'),
-    Locale('en'),
-  ];
+  static const supportedLocales = <Locale>[Locale('ko'), Locale('en')];
 
-  static const LocalizationsDelegate<AppLocalizations> delegate =
-      _AppLocalizationsDelegate();
+  static const LocalizationsDelegate<AppLocalizations> delegate = _AppLocalizationsDelegate();
 
   late final Map<String, String> _localizedValues;
 
   static AppLocalizations of(BuildContext context) {
-    final localizations = Localizations.of<AppLocalizations>(
-      context,
-      AppLocalizations,
-    );
+    final localizations = Localizations.of<AppLocalizations>(context, AppLocalizations);
 
     if (localizations == null) {
       throw StateError('AppLocalizations is not available in this context.');
@@ -32,13 +25,9 @@ class AppLocalizations {
   }
 
   Future<void> load() async {
-    final rawJson = await rootBundle.loadString(
-      'assets/lang/${locale.languageCode}.json',
-    );
+    final rawJson = await rootBundle.loadString('assets/lang/${locale.languageCode}.json');
     final decoded = json.decode(rawJson) as Map<String, dynamic>;
-    _localizedValues = decoded.map(
-      (key, value) => MapEntry(key, value.toString()),
-    );
+    _localizedValues = decoded.map((key, value) => MapEntry(key, value.toString()));
   }
 
   String text(String key) => _localizedValues[key] ?? key;
@@ -54,20 +43,17 @@ class AppLocalizations {
   }
 }
 
-class _AppLocalizationsDelegate
-    extends LocalizationsDelegate<AppLocalizations> {
+class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
   const _AppLocalizationsDelegate();
 
   @override
   bool isSupported(Locale locale) {
-    return AppLocalizations.supportedLocales.any(
-      (supportedLocale) => supportedLocale.languageCode == locale.languageCode,
-    );
+    return AppLocalizations.supportedLocales.any((supportedLocale) => supportedLocale.languageCode == locale.languageCode);
   }
 
   @override
   Future<AppLocalizations> load(Locale locale) async {
-    final localizations = AppLocalizations(locale);
+    final localizations = AppLocalizations(locale.languageCode == 'ko' ? const Locale('ko') : const Locale('en'));
     await localizations.load();
     return localizations;
   }

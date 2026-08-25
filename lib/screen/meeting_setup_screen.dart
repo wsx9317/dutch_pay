@@ -20,7 +20,6 @@ class MeetingSetupScreen extends StatefulWidget {
 class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
   late final TextEditingController _participationFeeController;
   late final TextEditingController _organizerController;
-  bool _isAlcoholMeeting = false;
   bool _isParticipationFeeEnabled = false;
   SettlementMode _selectedSettlementMode = SettlementMode.equal;
 
@@ -28,7 +27,6 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
   void initState() {
     super.initState();
     final provider = context.read<DutchPayProvider>();
-    _isAlcoholMeeting = provider.isAlcoholMeeting;
     _isParticipationFeeEnabled = provider.admissionPolicy.enabled;
     _selectedSettlementMode = provider.mode;
     _participationFeeController = TextEditingController(
@@ -55,13 +53,7 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
     final l10n = context.l10n;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.text('mainTitle')),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: TextButton(onPressed: context.read<DutchPayProvider>().toggleLocale, child: Text(l10n.text('localeButton'))),
-          ),
+      appBar: AppBar(title: Text(l10n.text('mainTitle')), actions: [
         ],
       ),
       body: SafeArea(
@@ -113,46 +105,15 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
                       children: [
                         Text(l10n.text('settingsTitle'), style: Theme.of(context).textTheme.titleMedium),
                         const SizedBox(height: 14),
-                        SwitchListTile.adaptive(
+                        CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(l10n.text('alcoholMeetingEnabled')),
-                          subtitle: Text(l10n.text('alcoholMeetingDescription')),
-                          value: _isAlcoholMeeting,
+                          value: _selectedSettlementMode == SettlementMode.drinkerAware,
                           onChanged: (value) {
-                            setState(() {
-                              _isAlcoholMeeting = value;
-                              if (!value) {
-                                _selectedSettlementMode = SettlementMode.equal;
-                              }
-                            });
+                            setState(() => _selectedSettlementMode = value == true ? SettlementMode.drinkerAware : SettlementMode.equal);
                           },
+                          title: Text(l10n.text('separateAlcoholSettlementEnabled')),
+                          subtitle: Text(l10n.text('separateAlcoholSettlementDescription')),
                         ),
-                        if (_isAlcoholMeeting) ...[
-                          RadioListTile<SettlementMode>(
-                            contentPadding: EdgeInsets.zero,
-                            value: SettlementMode.equal,
-                            groupValue: _selectedSettlementMode,
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _selectedSettlementMode = value);
-                              }
-                            },
-                            title: Text(l10n.text('modeEqualTitle')),
-                            subtitle: Text(l10n.text('modeEqualDescription')),
-                          ),
-                          RadioListTile<SettlementMode>(
-                            contentPadding: EdgeInsets.zero,
-                            value: SettlementMode.drinkerAware,
-                            groupValue: _selectedSettlementMode,
-                            onChanged: (value) {
-                              if (value != null) {
-                                setState(() => _selectedSettlementMode = value);
-                              }
-                            },
-                            title: Text(l10n.text('modeDrinkerTitle')),
-                            subtitle: Text(l10n.text('modeDrinkerDescription')),
-                          ),
-                        ],
                         const SizedBox(height: 8),
                         SwitchListTile.adaptive(
                           contentPadding: EdgeInsets.zero,
@@ -198,7 +159,7 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
                               }
 
                               final created = provider.startMeeting(
-                                isAlcoholMeeting: _isAlcoholMeeting,
+                                isAlcoholMeeting: _selectedSettlementMode == SettlementMode.drinkerAware,
                                 participationFee: _isParticipationFeeEnabled ? fee : 0,
                                 organizerName: _organizerController.text,
                                 participationFeeEnabled: _isParticipationFeeEnabled,
@@ -239,14 +200,53 @@ class _MeetingSetupScreenState extends State<MeetingSetupScreen> {
                             }),
                           ),
                           const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton(
-                              onPressed: () {
-                                Navigator.of(context).pushReplacementNamed(HomeScreen.routeName);
-                              },
-                              child: Text(l10n.text('resumeMeetingButton')),
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () {
+                                    Navigator.of(context).pushReplacementNamed(HomeScreen.routeName);
+                                  },
+                                  child: Text(l10n.text('resumeMeetingButton')),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                tooltip: l10n.text('deleteMeetingButton'),
+                                icon: const Icon(Icons.delete_outline_rounded),
+                                color: Theme.of(context).colorScheme.error,
+                                onPressed: () async {
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder:
+                                        (dialogContext) => AlertDialog(
+                                          title: Text(l10n.text('deleteMeetingTitle')),
+                                          content: Text(l10n.text('deleteMeetingMessage')),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.of(dialogContext).pop(false),
+                                              child: Text(l10n.text('cancelButton')),
+                                            ),
+                                            FilledButton(
+                                              style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+                                              onPressed: () => Navigator.of(dialogContext).pop(true),
+                                              child: Text(l10n.text('deleteMeetingButton')),
+                                            ),
+                                          ],
+                                        ),
+                                  );
+
+                                  if (confirmed != true) {
+                                    return;
+                                  }
+
+                                  final deleted = await provider.clearCurrentSession();
+                                  if (deleted && context.mounted) {
+                                    _showMessage(l10n.text('deleteMeetingSuccess'));
+                                  }
+                                },
+                              ),
+                            ],
                           ),
                         ],
                       ),

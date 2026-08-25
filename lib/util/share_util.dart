@@ -18,21 +18,22 @@ abstract final class ShareUtil {
     required Map<String, double> participationFeeByMember,
     required Map<int, List<String>> roundMembersByRound,
     required Map<int, List<String>> roundExemptMembersByRound,
+    required Map<int, List<String>> roundChargedMembersByRound,
   }) async {
     final roundSummaries = buildRoundSummaries(
       expenses: expenses,
       drinkOrders: drinkOrders,
       roundMembersByRound: roundMembersByRound,
       roundExemptMembersByRound: roundExemptMembersByRound,
-    );
+      roundChargedMembersByRound: roundChargedMembersByRound,
+    ).where((summary) => summary.total > 0).toList(growable: false);
     final buffer =
         StringBuffer()
           ..writeln(localizations.text('shareHeader'))
           ..writeln()
           ..writeln('[${localizations.text('shareAccountSection')}]')
-          ..writeln('${localizations.text('holderNameLabel')}: ${accountInfo.holderName}')
-          ..writeln('${localizations.text('bankNameLabel')}: ${accountInfo.bankName}')
-          ..writeln('${localizations.text('accountNumberLabel')}: ${accountInfo.accountNumber}')
+          ..writeln(accountInfo.holderName)
+          ..writeln('${accountInfo.bankName} ${accountInfo.accountNumber}')
           ..writeln()
           ..writeln('[${localizations.text('shareRoundsSection')}]');
 
@@ -41,35 +42,35 @@ abstract final class ShareUtil {
     } else {
       for (final summary in roundSummaries) {
         buffer.writeln(
-          '- ${localizations.format('roundSummaryLabel', {'round': localizations.format('roundLabel', {'round': summary.roundNumber.toString()}), 'amount': formatCurrency(summary.total)})}',
+          '- ${localizations.format('roundSummaryLabel', {
+            'round': localizations.format('roundLabel', {'round': summary.roundNumber.toString()}),
+            'amount': formatCurrency(summary.total),
+          })}',
         );
         buffer.writeln(
           '  ${localizations.format('roundMembersSummaryCompactLabel', {'members': summary.members.isEmpty ? '-' : summary.members.join(', ')})}',
         );
         if (summary.exemptMembers.isNotEmpty) {
-          buffer.writeln(
-           '  ${localizations.format('roundExemptSummaryCompactLabel', {'members': summary.exemptMembers.join(', ')})}',
-          );
+          buffer.writeln('  ${localizations.format('roundExemptSummaryCompactLabel', {'members': summary.exemptMembers.join(', ')})}');
+        }
+        if (summary.chargedMembers.isNotEmpty) {
+          buffer.writeln('  ${localizations.format('roundParticipationFeeSummaryLabel', {'members': summary.chargedMembers.join(', ')})}');
         }
       }
     }
 
     buffer
       ..writeln()
-          ..writeln('[${localizations.text('shareSettlementSection')}]');
+      ..writeln('[${localizations.text('shareSettlementSection')}]');
 
     if (settlements.isEmpty && participationFeeByMember.isEmpty) {
       buffer.writeln(localizations.text('shareEmptySettlement'));
     } else {
       for (final settlement in settlements) {
-        buffer.writeln(
-          '- ${localizations.format('transferToLabel', {'from': settlement.from, 'to': settlement.to, 'amount': formatCurrency(settlement.amount)})}',
-        );
+        buffer.writeln('- ${settlement.from} : ${formatCurrency(settlement.amount)}');
       }
       for (final entry in participationFeeByMember.entries) {
-        buffer.writeln(
-          '- ${localizations.format('participationPayLabel', {'member': entry.key, 'amount': formatCurrency(entry.value)})}',
-        );
+        buffer.writeln('- ${entry.key} : ${formatCurrency(entry.value)}');
       }
     }
 

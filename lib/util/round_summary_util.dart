@@ -10,6 +10,7 @@ class RoundSummary {
     required this.expenseTotal,
     required this.drinkTotal,
     this.memo = '',
+    this.chargedMembers = const [],
   });
 
   final int roundNumber;
@@ -18,8 +19,10 @@ class RoundSummary {
   final double expenseTotal;
   final double drinkTotal;
   final String memo;
+  final List<String> chargedMembers;
 
-  double get total => roundCurrency(expenseTotal + drinkTotal);
+  // Shared expense is the round total; drinkTotal is a tracked portion of it, not an added amount.
+  double get total => expenseTotal;
 }
 
 List<RoundSummary> buildRoundSummaries({
@@ -28,6 +31,7 @@ List<RoundSummary> buildRoundSummaries({
   Map<int, List<String>> roundMembersByRound = const {},
   Map<int, List<String>> roundExemptMembersByRound = const {},
   Map<int, String> roundMemoByRound = const {},
+  Map<int, List<String>> roundChargedMembersByRound = const {},
 }) {
   final roundNumbers =
       <int>{
@@ -36,6 +40,7 @@ List<RoundSummary> buildRoundSummaries({
           ...roundMembersByRound.keys,
           ...roundExemptMembersByRound.keys,
           ...roundMemoByRound.keys,
+          ...roundChargedMembersByRound.keys,
         }.toList()
         ..sort();
 
@@ -51,6 +56,7 @@ List<RoundSummary> buildRoundSummaries({
               ..sort();
         final members = (roundMembersByRound[roundNumber] ?? inferredMembers).toList()..sort();
         final exemptMembers = (roundExemptMembersByRound[roundNumber] ?? const <String>[]).toList()..sort();
+        final chargedMembers = (roundChargedMembersByRound[roundNumber] ?? const <String>[]).toList()..sort();
 
         return RoundSummary(
           roundNumber: roundNumber,
@@ -59,6 +65,7 @@ List<RoundSummary> buildRoundSummaries({
           expenseTotal: roundCurrency(roundExpenses.fold<double>(0, (sum, expense) => sum + expense.amount)),
           drinkTotal: roundCurrency(roundDrinkOrders.fold<double>(0, (sum, order) => sum + order.totalPrice)),
           memo: roundMemoByRound[roundNumber] ?? '',
+          chargedMembers: chargedMembers,
         );
       })
       .toList(growable: false);

@@ -2,30 +2,51 @@ import '../model/admission_policy.dart';
 import '../model/drink_order.dart';
 import '../model/expense.dart';
 import '../model/settlement.dart';
+import '../model/settlement_mode.dart';
 import 'currency_util.dart';
 
 List<Expense> buildEffectiveExpenses({
   required List<Expense> expenses,
   required List<DrinkOrder> drinkOrders,
   required bool includeDrinkOrders,
+  required SettlementMode mode,
+  required String organizerName,
 }) {
-  final effectiveExpenses = <Expense>[...expenses];
-
-  if (!includeDrinkOrders) {
-    return effectiveExpenses;
+  if (!includeDrinkOrders || mode == SettlementMode.equal) {
+    return List<Expense>.from(expenses);
   }
 
-  effectiveExpenses.addAll(
-    drinkOrders.map(
-      (order) => Expense(
-        title: order.beverageType,
-        payer: order.payer,
-        amount: order.totalPrice,
-        participants: order.participants,
-        roundNumber: order.roundNumber,
+  final effectiveExpenses = <Expense>[];
+  final roundNumbers = <int>{...expenses.map((expense) => expense.roundNumber), ...drinkOrders.map((order) => order.roundNumber)};
+
+  for (final round in roundNumbers) {
+    final roundExpenses = expenses.where((expense) => expense.roundNumber == round).toList();
+    final roundDrinkOrders = drinkOrders.where((order) => order.roundNumber == round).toList();
+    var remainingDrinkTotal = roundDrinkOrders.fold<double>(0, (sum, order) => sum + order.totalPrice);
+
+    // The shared-expense amount already includes the alcohol total; remove it before adding the drinker-only split.
+    for (final expense in roundExpenses) {
+      final sharedAmount = (expense.amount - remainingDrinkTotal).clamp(0, expense.amount).toDouble();
+      remainingDrinkTotal = (remainingDrinkTotal - expense.amount).clamp(0, double.infinity).toDouble();
+      if (sharedAmount > 0) {
+        effectiveExpenses.add(
+          Expense(title: expense.title, payer: expense.payer, amount: sharedAmount, participants: expense.participants, roundNumber: round),
+        );
+      }
+    }
+
+    effectiveExpenses.addAll(
+      roundDrinkOrders.map(
+        (order) => Expense(
+          title: order.beverageType,
+          payer: organizerName.isEmpty ? order.payer : organizerName,
+          amount: order.totalPrice,
+          participants: order.participants,
+          roundNumber: round,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   return effectiveExpenses;
 }
@@ -96,7 +117,7 @@ class _ExpenseSplit {
   final double excess;
 }
 
-// Charges the admission fee to each round's chosen payers, crediting it directly to the organizer.
+// Charges selected members a fixed per-round fee, then splits the remaining round cost among everyone else.
 Map<String, double> applyAdmissionPolicyPerRound({
   required List<Expense> expenses,
   required AdmissionPolicy policy,
@@ -104,29 +125,69 @@ Map<String, double> applyAdmissionPolicyPerRound({
   required Map<int, List<String>> roundChargedMembersByRound,
   required String organizerName,
 }) {
-  final balances = calculateBalances(expenses, memberNames);
-
-  if (!policy.enabled || policy.feeAmount <= 0 || !memberNames.contains(organizerName)) {
-    return balances;
+  if (!policy.enabled || policy.feeAmount <= 0) {
+    return calculateBalances(expenses, memberNames);
   }
 
   final validNames = memberNames.toSet();
-  var organizerCredit = 0.0;
+  final balances = <String, double>{for (final member in memberNames) member: 0};
+  final roundNumbers = <int>{...expenses.map((expense) => expense.roundNumber)};
 
-  for (final chargedMembers in roundChargedMembersByRound.values) {
-    for (final member in chargedMembers.where(validNames.contains)) {
-      if (member == organizerName) {
-        continue;
+  for (final round in roundNumbers) {
+    final roundExpenses = expenses.where((expense) => expense.roundNumber == round).toList();
+    final participants = <String>{for (final expense in roundExpenses) ...expense.participants.where(validNames.contains)};
+
+    if (participants.isEmpty) {
+      continue;
+    }
+
+    final chargedMembers =
+        (roundChargedMembersByRound[round] ?? const <String>[])
+            .where((member) => participants.contains(member) && member != organizerName)
+            .toSet();
+
+    // Keep normal item-by-item N-bbang intact when this round has no fixed-fee participant.
+    // This is essential for separate alcohol settlement: shared costs and drink costs have different participant sets.
+    if (chargedMembers.isEmpty) {
+      final roundBalances = calculateBalances(roundExpenses, memberNames);
+      for (final member in memberNames) {
+        balances[member] = (balances[member] ?? 0) + (roundBalances[member] ?? 0);
       }
+      continue;
+    }
 
-      balances[member] = roundCurrency((balances[member] ?? 0) - policy.feeAmount);
-      organizerCredit += policy.feeAmount;
+    final nonChargedMembers = participants.difference(chargedMembers).toList()..sort();
+    final roundTotal = roundExpenses.fold<double>(0, (sum, expense) => sum + expense.amount);
+    final feeTotal = policy.feeAmount * chargedMembers.length;
+    final remainingTotal = roundTotal - feeTotal;
+
+    // Do not create a negative shared amount when fees exceed the recorded round cost.
+    final sharedAmount =
+        remainingTotal > 0 && nonChargedMembers.isNotEmpty ? (remainingTotal / nonChargedMembers.length).ceilToDouble() : 0.0;
+    final collectedTotal = feeTotal + (sharedAmount * nonChargedMembers.length);
+    final roundingExcess = collectedTotal - roundTotal;
+
+    for (final expense in roundExpenses) {
+      if (validNames.contains(expense.payer)) {
+        balances[expense.payer] = (balances[expense.payer] ?? 0) + expense.amount;
+      }
+    }
+
+    for (final member in chargedMembers) {
+      balances[member] = (balances[member] ?? 0) - policy.feeAmount;
+    }
+    for (final member in nonChargedMembers) {
+      balances[member] = (balances[member] ?? 0) - sharedAmount;
+    }
+
+    // Preserve the established rounding policy: excess is credited to the organizer when available.
+    final recipient = validNames.contains(organizerName) ? organizerName : roundExpenses.first.payer;
+    if (roundingExcess > 0 && validNames.contains(recipient)) {
+      balances[recipient] = (balances[recipient] ?? 0) + roundingExcess;
     }
   }
 
-  balances[organizerName] = roundCurrency((balances[organizerName] ?? 0) + organizerCredit);
-
-  return balances;
+  return balances.map((member, balance) => MapEntry(member, roundCurrency(balance)));
 }
 
 List<Settlement> generateSettlements(Map<String, double> balances) {

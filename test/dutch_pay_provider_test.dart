@@ -65,6 +65,111 @@ void main() {
       expect(provider.balances['Chris'], 0);
     });
 
+    test('preserves a separate alcohol split when another round has a participation fee', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      provider.startMeeting(
+        isAlcoholMeeting: true,
+        participationFee: 10000,
+        organizerName: 'Alice',
+        participationFeeEnabled: true,
+        settlementMode: SettlementMode.drinkerAware,
+      );
+      provider.addPerson('Bob', isDrinker: true);
+      provider.addPerson('Chris', isDrinker: false);
+
+      expect(provider.addExpense(title: '1차 총액', amount: 30000), isTrue);
+      expect(provider.addDrinkOrder(quantity: 3, unitPrice: 4000), isTrue);
+
+      provider.moveToNextRound();
+      provider.toggleCurrentRoundChargedMember('Bob');
+      expect(provider.addExpense(title: '2차 총액', amount: 30000), isTrue);
+
+      expect(provider.balances['Alice'], 38_000);
+      expect(provider.balances['Bob'], -22_000);
+      expect(provider.balances['Chris'], -16_000);
+    });
+
+    test('calculates Guri at 37,824 won across separate alcohol and a later participation fee', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      provider.startMeeting(
+        isAlcoholMeeting: true,
+        participationFee: 10000,
+        organizerName: 'Dongpung',
+        participationFeeEnabled: true,
+        settlementMode: SettlementMode.drinkerAware,
+      );
+      for (final name in [
+        'Guri',
+        'Kkobuk',
+        'Neuldo',
+        'Lara',
+        'Rangi',
+        'Land',
+        'Sangmu',
+        'Sangwon',
+        'Seongju',
+        'Jenny',
+        'Jojang',
+        'Jinbi',
+        'Chorok',
+        'Chichi',
+        'Paran',
+        'Hui',
+      ]) {
+        provider.addPerson(name, isDrinker: name != 'Guri' && name != 'Lara');
+      }
+
+      expect(provider.addExpense(title: '1차 총액', amount: 500000), isTrue);
+      provider.updateSelectedBeverageType('beer');
+      expect(provider.addDrinkOrder(quantity: 3, unitPrice: 4000), isTrue);
+      provider.updateSelectedBeverageType('soju');
+      expect(provider.addDrinkOrder(quantity: 5, unitPrice: 3000), isTrue);
+
+      provider.moveToNextRound();
+      provider.toggleCurrentRoundMember('Lara');
+      provider.toggleCurrentRoundMember('Land');
+      provider.toggleCurrentRoundChargedMember('Guri');
+      expect(provider.addExpense(title: '2차 총액', amount: 300000), isTrue);
+
+      expect(provider.balances['Guri'], -37_824);
+      expect(provider.settlements.firstWhere((settlement) => settlement.from == 'Guri').amount, 37_824);
+    });
+
+    test('deletes an individual drink order', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      await provider.clearCurrentSession();
+      provider.updateAlcoholMeeting(true);
+      provider.addPerson('Alice', isDrinker: true);
+
+      final added = provider.addDrinkOrder(quantity: 1, unitPrice: 5000);
+      final deleted = provider.deleteDrinkOrder(provider.drinkOrders.single);
+
+      expect(added, isTrue);
+      expect(deleted, isTrue);
+      expect(provider.drinkOrders, isEmpty);
+    });
+
+    test('adds a drink order back into a previous round', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      provider.startMeeting(isAlcoholMeeting: true, participationFee: 0, organizerName: 'Alice');
+      provider.addPerson('Bob', isDrinker: true);
+      provider.moveToNextRound();
+
+      final added = provider.addDrinkOrderForRound(roundNumber: 1, quantity: 2, unitPrice: 5000);
+
+      expect(added, isTrue);
+      expect(provider.drinkOrders.single.roundNumber, 1);
+      expect(provider.drinkOrders.single.totalPrice, 10000);
+    });
+
     test('stores custom drink names for other alcohol orders', () async {
       final provider = DutchPayProvider();
       await provider.ready;
@@ -99,6 +204,24 @@ void main() {
       expect(provider.balances['Alice'], 20000);
       expect(provider.balances['Bob'], -10000);
       expect(provider.balances['Chris'], -10000);
+    });
+
+    test('renames a member across existing settlement references', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      provider.startMeeting(isAlcoholMeeting: false, participationFee: 0, organizerName: 'Alice');
+      provider.addPerson('Bbo', isDrinker: false);
+      final added = provider.addExpense(title: '1차 안주', amount: 30000);
+
+      final renamed = provider.renamePerson('Bbo', 'Bob');
+
+      expect(added, isTrue);
+      expect(renamed, isTrue);
+      expect(provider.people.map((member) => member.name), ['Alice', 'Bob']);
+      expect(provider.expenses.single.participants, ['Alice', 'Bob']);
+      expect(provider.balances.containsKey('Bbo'), isFalse);
+      expect(provider.balances['Bob'], -15000);
     });
 
     test('includes a member added after the expense already exists in the same round', () async {
@@ -302,13 +425,37 @@ void main() {
 
       expect(added, isTrue);
       expect(provider.totalSpent, 50000);
-      expect(provider.balances['Alice'], 35000);
-      expect(provider.balances['Bob'], -35000);
+      expect(provider.balances['Alice'], 10000);
+      expect(provider.balances['Bob'], -10000);
       expect(provider.participationFeeByMember, isEmpty);
       expect(provider.settlements, hasLength(1));
       expect(provider.settlements.single.from, 'Bob');
       expect(provider.settlements.single.to, 'Alice');
-      expect(provider.settlements.single.amount, 35000);
+      expect(provider.settlements.single.amount, 10000);
+    });
+
+    test('charges the selected member a fixed fee and splits only the remainder among everyone else', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      provider.startMeeting(isAlcoholMeeting: false, participationFee: 10000, organizerName: 'Dongpung', participationFeeEnabled: true);
+      provider.addPerson('Guri', isDrinker: false);
+      provider.addPerson('Sangmu', isDrinker: false);
+      provider.addPerson('Sangwon', isDrinker: false);
+      provider.addPerson('Jinro', isDrinker: false);
+      provider.addPerson('Chichi', isDrinker: false);
+      provider.addPerson('Toigo', isDrinker: false);
+      provider.addPerson('Paran', isDrinker: false);
+      provider.toggleCurrentRoundChargedMember('Guri');
+
+      final added = provider.addExpense(title: '2차 비용', amount: 210000);
+
+      expect(added, isTrue);
+      expect(provider.balances['Guri'], -10000);
+      expect(provider.balances['Dongpung'], 181432);
+      expect(provider.balances['Sangmu'], -28572);
+      expect(provider.balances['Sangwon'], -28572);
+      expect(provider.settlements.firstWhere((settlement) => settlement.from == 'Guri').amount, 10000);
     });
 
     test('applies participation fee only to selected members', () async {

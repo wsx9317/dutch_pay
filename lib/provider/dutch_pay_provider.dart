@@ -42,7 +42,6 @@ class DutchPayProvider extends ChangeNotifier {
   String _customBeverageName = '';
   AdmissionPolicy _admissionPolicy = const AdmissionPolicy();
   AccountInfo _accountInfo = const AccountInfo();
-  Locale _locale = const Locale('ko');
   List<SettlementHistoryRecord> _history = const [];
   bool _isReady = false;
   bool _hasActiveMeeting = false;
@@ -76,7 +75,6 @@ class DutchPayProvider extends ChangeNotifier {
   String get customBeverageName => _customBeverageName;
   AdmissionPolicy get admissionPolicy => _admissionPolicy;
   AccountInfo get accountInfo => _accountInfo;
-  Locale get locale => _locale;
   List<SettlementHistoryRecord> get history => List.unmodifiable(_history);
   bool get hasActiveMeeting => _hasActiveMeeting;
   String get organizerName => _organizerName;
@@ -94,8 +92,13 @@ class DutchPayProvider extends ChangeNotifier {
     return List.unmodifiable(orderedNames);
   }
 
-  List<Expense> get effectiveExpenses =>
-      buildEffectiveExpenses(expenses: _expenses, drinkOrders: _drinkOrders, includeDrinkOrders: _isAlcoholMeeting);
+  List<Expense> get effectiveExpenses => buildEffectiveExpenses(
+    expenses: _expenses,
+    drinkOrders: _drinkOrders,
+    includeDrinkOrders: _isAlcoholMeeting,
+    mode: _mode,
+    organizerName: _organizerName,
+  );
 
   double get _effectiveExpenseTotal => effectiveExpenses.fold<double>(0, (sum, expense) => sum + expense.amount);
 
@@ -197,6 +200,63 @@ class DutchPayProvider extends ChangeNotifier {
     _people = updatedPeople;
 
     _notifyAndPersist();
+  }
+
+  bool renamePerson(String oldName, String newName) {
+    final normalized = newName.trim();
+    final index = _people.indexWhere((member) => member.name == oldName);
+    if (index < 0 || normalized.isEmpty || (normalized != oldName && _people.any((member) => member.name == normalized))) {
+      return false;
+    }
+
+    if (normalized == oldName) {
+      return true;
+    }
+
+    String replaceName(String name) => name == oldName ? normalized : name;
+    Set<String> replaceNames(Set<String> names) => {for (final name in names) replaceName(name)};
+    Map<int, Set<String>> replaceRoundNames(Map<int, Set<String>> rounds) => {
+      for (final entry in rounds.entries) entry.key: replaceNames(entry.value),
+    };
+
+    final updatedPeople = [..._people];
+    updatedPeople[index] = updatedPeople[index].copyWith(name: normalized);
+    _people = updatedPeople;
+    _currentRoundMembers = replaceNames(_currentRoundMembers);
+    _currentRoundExemptMembers = replaceNames(_currentRoundExemptMembers);
+    _currentRoundChargedMembers = replaceNames(_currentRoundChargedMembers);
+    _roundMembersByRound = replaceRoundNames(_roundMembersByRound);
+    _roundExemptMembersByRound = replaceRoundNames(_roundExemptMembersByRound);
+    _roundChargedMembersByRound = replaceRoundNames(_roundChargedMembersByRound);
+    _selectedPayer = replaceName(_selectedPayer);
+    _selectedDrinkPayer = replaceName(_selectedDrinkPayer);
+    _organizerName = replaceName(_organizerName);
+    _expenses = _expenses
+        .map(
+          (expense) => Expense(
+            title: expense.title,
+            payer: replaceName(expense.payer),
+            amount: expense.amount,
+            participants: expense.participants.map(replaceName).toList(),
+            roundNumber: expense.roundNumber,
+          ),
+        )
+        .toList(growable: false);
+    _drinkOrders = _drinkOrders
+        .map(
+          (order) => DrinkOrder(
+            beverageType: order.beverageType,
+            quantity: order.quantity,
+            unitPrice: order.unitPrice,
+            payer: replaceName(order.payer),
+            participants: order.participants.map(replaceName).toList(),
+            roundNumber: order.roundNumber,
+          ),
+        )
+        .toList(growable: false);
+
+    _notifyAndPersist();
+    return true;
   }
 
   bool toggleCurrentRoundMember(String name) {
@@ -443,15 +503,26 @@ class DutchPayProvider extends ChangeNotifier {
   }
 
   bool addDrinkOrder({required int quantity, required double unitPrice}) {
+    return addDrinkOrderForRound(roundNumber: _currentRoundNumber, quantity: quantity, unitPrice: unitPrice);
+  }
+
+  bool addDrinkOrderForRound({required int roundNumber, required int quantity, required double unitPrice}) {
     if (!_isAlcoholMeeting) {
       return false;
     }
 
     final beverageName = _selectedBeverageType == 'custom' ? _customBeverageName.trim() : _selectedBeverageType;
+    final roundMembers = _roundMembersByRound[roundNumber] ?? const <String>{};
+    final exemptMembers = _roundExemptMembersByRound[roundNumber] ?? const <String>{};
+    final chargeMembers = roundMembers.difference(exemptMembers);
     final participants =
-        (_mode == SettlementMode.drinkerAware ? currentRoundDrinkers : currentRoundChargeMembers).map((member) => member.name).toList()
+        _people
+            .where((member) => chargeMembers.contains(member.name) && (_mode != SettlementMode.drinkerAware || member.isDrinker))
+            .map((member) => member.name)
+            .toList()
           ..sort();
-    if (quantity <= 0 || unitPrice <= 0 || participants.isEmpty || _selectedDrinkPayer.isEmpty) {
+    final payer = _organizerName.isEmpty ? _selectedDrinkPayer : _organizerName;
+    if (quantity <= 0 || unitPrice <= 0 || participants.isEmpty || payer.isEmpty) {
       return false;
     }
     if (beverageName.isEmpty) {
@@ -464,9 +535,9 @@ class DutchPayProvider extends ChangeNotifier {
         beverageType: beverageName,
         quantity: quantity,
         unitPrice: unitPrice,
-        payer: _selectedDrinkPayer,
+        payer: payer,
         participants: participants,
-        roundNumber: _currentRoundNumber,
+        roundNumber: roundNumber,
       ),
     ];
     if (_selectedBeverageType == 'custom') {
@@ -519,6 +590,18 @@ class DutchPayProvider extends ChangeNotifier {
     return true;
   }
 
+  bool deleteDrinkOrder(DrinkOrder order) {
+    final index = _drinkOrders.indexOf(order);
+    if (index < 0) {
+      return false;
+    }
+
+    final updated = [..._drinkOrders]..removeAt(index);
+    _drinkOrders = updated;
+    _notifyAndPersist();
+    return true;
+  }
+
   // Members registered for a round when it was active, falling back to everyone for legacy rounds.
   List<String> roundMemberCandidates(int roundNumber) {
     final registered = _roundMembersByRound[roundNumber];
@@ -531,11 +614,6 @@ class DutchPayProvider extends ChangeNotifier {
 
   void updateAccountInfo({String? holderName, String? bankName, String? accountNumber}) {
     _accountInfo = _accountInfo.copyWith(holderName: holderName, bankName: bankName, accountNumber: accountNumber);
-    _notifyAndPersist();
-  }
-
-  void toggleLocale() {
-    _locale = _locale.languageCode == 'ko' ? const Locale('en') : const Locale('ko');
     _notifyAndPersist();
   }
 
@@ -673,7 +751,6 @@ class DutchPayProvider extends ChangeNotifier {
     _customBeverageName = draft['customBeverageName']?.toString() ?? '';
     _admissionPolicy = AdmissionPolicy.fromJson(Map<String, dynamic>.from(draft['admissionPolicy'] as Map? ?? const <String, dynamic>{}));
     _accountInfo = AccountInfo.fromJson(Map<String, dynamic>.from(draft['accountInfo'] as Map? ?? const <String, dynamic>{}));
-    _locale = Locale(draft['locale']?.toString() ?? 'ko');
     _hasActiveMeeting = draft['hasActiveMeeting'] as bool? ?? false;
     _organizerName = draft['organizerName']?.toString() ?? '';
     _sanitizeSelections();
@@ -701,7 +778,6 @@ class DutchPayProvider extends ChangeNotifier {
       'customBeverageName': _customBeverageName,
       'admissionPolicy': _admissionPolicy.toJson(),
       'accountInfo': _accountInfo.toJson(),
-      'locale': _locale.languageCode,
       'hasActiveMeeting': _hasActiveMeeting,
       'organizerName': _organizerName,
     };
@@ -831,7 +907,6 @@ class DutchPayProvider extends ChangeNotifier {
       'customBeverageName': '',
       'admissionPolicy': const AdmissionPolicy().toJson(),
       'accountInfo': const AccountInfo().toJson(),
-      'locale': 'ko',
       'hasActiveMeeting': false,
       'organizerName': '',
     };

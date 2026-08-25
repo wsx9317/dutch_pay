@@ -23,8 +23,18 @@ class RoundSectionCard extends StatefulWidget {
     required this.roundMemberCandidates,
     required this.onUpdateExpense,
     required this.onUpdateDrinkOrder,
+    required this.onDeleteDrinkOrder,
     required this.expenseTitleController,
     required this.amountController,
+    required this.isAlcoholMeeting,
+    required this.drinkCountController,
+    required this.drinkPriceController,
+    required this.customBeverageController,
+    required this.selectedBeverageType,
+    required this.isDrinkerAware,
+    required this.onBeverageTypeChanged,
+    required this.onCustomBeverageChanged,
+    required this.onAddDrinkOrder,
     required this.roundMemo,
     required this.onUpdateRoundMemo,
     required this.admissionFeeEnabled,
@@ -47,8 +57,18 @@ class RoundSectionCard extends StatefulWidget {
   final List<String> Function(int roundNumber) roundMemberCandidates;
   final void Function(Expense original, double amount, List<String> participants) onUpdateExpense;
   final void Function(DrinkOrder original, int quantity, double unitPrice, List<String> participants) onUpdateDrinkOrder;
+  final ValueChanged<DrinkOrder> onDeleteDrinkOrder;
   final TextEditingController expenseTitleController;
   final TextEditingController amountController;
+  final bool isAlcoholMeeting;
+  final TextEditingController drinkCountController;
+  final TextEditingController drinkPriceController;
+  final TextEditingController customBeverageController;
+  final String selectedBeverageType;
+  final bool isDrinkerAware;
+  final ValueChanged<String> onBeverageTypeChanged;
+  final ValueChanged<String> onCustomBeverageChanged;
+  final ValueChanged<int> onAddDrinkOrder;
   final String Function(int roundNumber) roundMemo;
   final void Function(int roundNumber, String memo) onUpdateRoundMemo;
   final bool admissionFeeEnabled;
@@ -224,6 +244,9 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
   }
 
   List<Widget> _buildCurrentRoundEntryFields(AppLocalizations l10n) {
+    final currentRoundDrinkOrders = widget.drinkOrders.where((order) => order.roundNumber == widget.roundNumber).toList();
+    final candidates = widget.roundMemberCandidates(widget.roundNumber);
+
     return [
       Text(l10n.text('sharedExpenseTitle'), style: const TextStyle(fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
@@ -235,6 +258,33 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
         inputFormatters: const [ThousandsSeparatorInputFormatter()],
         decoration: InputDecoration(labelText: l10n.text('amountLabel')),
       ),
+      if (widget.isAlcoholMeeting) ...[
+        ..._buildDrinkOrderFields(l10n, widget.roundNumber),
+        if (currentRoundDrinkOrders.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(l10n.text('currentRoundDrinkOrdersLabel'), style: const TextStyle(fontWeight: FontWeight.w600)),
+          ...currentRoundDrinkOrders.map(
+            (order) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.liquor_rounded),
+              title: Text(beverageTypeLabel(l10n, order.beverageType)),
+              subtitle: Text('${order.quantity}${l10n.text('countUnit')} · ${formatCurrency(order.unitPrice)}'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(formatCurrency(order.totalPrice)),
+                  IconButton(
+                    tooltip: l10n.text('deleteDrinkOrderButton'),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    onPressed: () => widget.onDeleteDrinkOrder(order),
+                  ),
+                ],
+              ),
+              onTap: () => _showEditDrinkOrderDialog(l10n, order, candidates),
+            ),
+          ),
+        ],
+      ],
       const SizedBox(height: 16),
       Align(
         alignment: Alignment.centerRight,
@@ -243,6 +293,57 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
           icon: const Icon(Icons.skip_next_rounded),
           label: Text(l10n.text('nextRoundButton')),
         ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildDrinkOrderFields(AppLocalizations l10n, int round) {
+    return [
+      const SizedBox(height: 16),
+      Text(l10n.text('drinkOrderTitle'), style: const TextStyle(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        value: widget.selectedBeverageType,
+        decoration: InputDecoration(labelText: l10n.text('beverageTypeLabel')),
+        items: beverageTypes.map((type) => DropdownMenuItem(value: type, child: Text(beverageTypeLabel(l10n, type)))).toList(),
+        onChanged: (value) {
+          if (value != null) widget.onBeverageTypeChanged(value);
+        },
+      ),
+      if (isCustomBeverageType(widget.selectedBeverageType)) ...[
+        const SizedBox(height: 12),
+        TextField(
+          controller: widget.customBeverageController,
+          onChanged: widget.onCustomBeverageChanged,
+          decoration: InputDecoration(labelText: l10n.text('customBeverageLabel'), hintText: l10n.text('customBeverageHint')),
+        ),
+      ],
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: widget.drinkCountController,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: l10n.text('bottleCountLabel')),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              controller: widget.drinkPriceController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: const [ThousandsSeparatorInputFormatter()],
+              decoration: InputDecoration(labelText: l10n.text('unitPriceLabel')),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+        onPressed: () => widget.onAddDrinkOrder(round),
+        icon: const Icon(Icons.liquor_rounded),
+        label: Text(l10n.text('addDrinkOrderButton')),
       ),
     ];
   }
@@ -269,11 +370,9 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
         widget.includeDrinkOrders ? widget.drinkOrders.where((order) => order.roundNumber == round).toList() : const <DrinkOrder>[];
     final candidates = widget.roundMemberCandidates(round);
 
-    if (roundExpenses.isEmpty && roundDrinkOrders.isEmpty) {
-      return [Text(l10n.text('noEntriesForRound'))];
-    }
-
     return [
+      if (widget.isAlcoholMeeting) ..._buildDrinkOrderFields(l10n, round),
+      if (roundExpenses.isEmpty && roundDrinkOrders.isEmpty && !widget.isAlcoholMeeting) Text(l10n.text('noEntriesForRound')),
       ...roundExpenses.map(
         (expense) => ListTile(
           contentPadding: EdgeInsets.zero,
@@ -290,7 +389,17 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
           leading: const Icon(Icons.liquor_rounded),
           title: Text(beverageTypeLabel(l10n, order.beverageType)),
           subtitle: Text('${order.payer} · ${formatCurrency(order.totalPrice)}'),
-          trailing: const Icon(Icons.edit_rounded),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.edit_rounded),
+              IconButton(
+                tooltip: l10n.text('deleteDrinkOrderButton'),
+                icon: const Icon(Icons.delete_outline_rounded),
+                onPressed: () => widget.onDeleteDrinkOrder(order),
+              ),
+            ],
+          ),
           onTap: () => _showEditDrinkOrderDialog(l10n, order, candidates),
         ),
       ),

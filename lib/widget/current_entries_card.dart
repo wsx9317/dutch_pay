@@ -13,6 +13,8 @@ class CurrentEntriesCard extends StatelessWidget {
     required this.drinkOrders,
     required this.includeDrinkOrders,
     required this.participationFeeByMember,
+    required this.roundChargedMembersByRound,
+    required this.participationFeeAmount,
     super.key,
   });
 
@@ -20,6 +22,8 @@ class CurrentEntriesCard extends StatelessWidget {
   final List<DrinkOrder> drinkOrders;
   final bool includeDrinkOrders;
   final Map<String, double> participationFeeByMember;
+  final Map<int, List<String>> roundChargedMembersByRound;
+  final double participationFeeAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -58,13 +62,17 @@ class CurrentEntriesCard extends StatelessWidget {
                       ),
                     ),
                   if (hasAdmissionEntry)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.confirmation_number_outlined),
-                      title: Text(l10n.text('participationFeeEntryTitle')),
-                      subtitle: Text(participationFeeByMember.keys.join(', ')),
-                      trailing: Text(formatCurrency(participationFeeByMember.values.fold<double>(0, (sum, fee) => sum + fee))),
-                    ),
+                    ...roundChargedMembersByRound.entries
+                        .where((entry) => entry.value.isNotEmpty)
+                        .map(
+                          (entry) => ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.confirmation_number_outlined),
+                            title: Text(l10n.text('participationFeeEntryTitle')),
+                            subtitle: Text('${l10n.format('roundLabel', {'round': entry.key.toString()})} · ${entry.value.join(', ')}'),
+                            trailing: Text(formatCurrency(entry.value.length * participationFeeAmount)),
+                          ),
+                        ),
                 ],
               ),
     );

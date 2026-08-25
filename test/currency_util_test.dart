@@ -21,5 +21,13 @@ void main() {
       expect(value.text, '12,345');
       expect(value.selection.baseOffset, 6);
     });
+
+    test('does not prepend a comma to six-digit won input', () {
+      const formatter = ThousandsSeparatorInputFormatter();
+      final value = formatter.formatEditUpdate(const TextEditingValue(), const TextEditingValue(text: '170000'));
+
+      expect(value.text, '170,000');
+      expect(value.selection.baseOffset, 7);
+    });
   });
 }

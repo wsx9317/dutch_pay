@@ -10,9 +10,7 @@ import '../util/beverage_util.dart';
 import '../util/currency_util.dart';
 import '../util/share_util.dart';
 import '../widget/account_share_card.dart';
-import '../widget/balance_summary_card.dart';
 import '../widget/current_entries_card.dart';
-import '../widget/drink_order_form_card.dart';
 import '../widget/people_section_card.dart';
 import '../widget/round_section_card.dart';
 import '../widget/session_action_card.dart';
@@ -35,7 +33,6 @@ class _HomeScreenState extends State<HomeScreen> {
   late final TextEditingController _drinkPriceController;
   late final TextEditingController _customBeverageController;
   late final TextEditingController _holderController;
-  late final TextEditingController _bankController;
   late final TextEditingController _accountController;
   bool _newMemberIsDrinker = true;
 
@@ -49,7 +46,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _drinkPriceController = TextEditingController();
     _customBeverageController = TextEditingController();
     _holderController = TextEditingController();
-    _bankController = TextEditingController();
     _accountController = TextEditingController();
   }
 
@@ -62,7 +58,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _drinkPriceController.dispose();
     _customBeverageController.dispose();
     _holderController.dispose();
-    _bankController.dispose();
     _accountController.dispose();
     super.dispose();
   }
@@ -100,10 +95,6 @@ class _HomeScreenState extends State<HomeScreen> {
             tooltip: l10n.text('goHomeButton'),
             icon: const Icon(Icons.home_rounded),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: TextButton(onPressed: context.read<DutchPayProvider>().toggleLocale, child: Text(l10n.text('localeButton'))),
-          ),
         ],
       ),
       body: SafeArea(
@@ -119,7 +110,6 @@ class _HomeScreenState extends State<HomeScreen> {
             }
 
             _syncController(_holderController, provider.accountInfo.holderName);
-            _syncController(_bankController, provider.accountInfo.bankName);
             _syncController(_accountController, provider.accountInfo.accountNumber);
             if (isCustomBeverageType(provider.selectedBeverageType)) {
               _syncController(_customBeverageController, provider.customBeverageName);
@@ -195,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     _personController.clear();
                   },
                   onToggleMemberDrinker: provider.toggleMemberDrinker,
+                  onRenamePerson: provider.renamePerson,
                 ),
                 const SizedBox(height: 16),
                 RoundSectionCard(
@@ -253,8 +244,44 @@ class _HomeScreenState extends State<HomeScreen> {
                     final updated = provider.updateDrinkOrder(order, quantity: quantity, unitPrice: unitPrice, participants: participants);
                     _showMessage(updated ? l10n.text('entryUpdated') : l10n.text('invalidDrinkOrder'));
                   },
+                  onDeleteDrinkOrder: (order) {
+                    if (!provider.deleteDrinkOrder(order)) {
+                      return;
+                    }
+                    _showMessage(l10n.text('drinkOrderDeleted'));
+                  },
                   expenseTitleController: _expenseTitleController,
                   amountController: _amountController,
+                  isAlcoholMeeting: provider.isAlcoholMeeting,
+                  drinkCountController: _drinkCountController,
+                  drinkPriceController: _drinkPriceController,
+                  customBeverageController: _customBeverageController,
+                  selectedBeverageType: provider.selectedBeverageType,
+                  isDrinkerAware: provider.mode == SettlementMode.drinkerAware,
+                  onBeverageTypeChanged: provider.updateSelectedBeverageType,
+                  onCustomBeverageChanged: provider.updateCustomBeverageName,
+                  onAddDrinkOrder: (round) {
+                    final quantity = int.tryParse(_drinkCountController.text);
+                    final unitPrice = parseAmount(_drinkPriceController.text);
+                    final requiresCustomName = isCustomBeverageType(provider.selectedBeverageType);
+                    if (quantity == null ||
+                        quantity <= 0 ||
+                        unitPrice == null ||
+                        unitPrice <= 0 ||
+                        (requiresCustomName && _customBeverageController.text.trim().isEmpty)) {
+                      _showMessage(l10n.text('invalidDrinkOrder'));
+                      return;
+                    }
+                    if (!provider.addDrinkOrderForRound(roundNumber: round, quantity: quantity, unitPrice: unitPrice)) {
+                      _showMessage(
+                        provider.mode == SettlementMode.drinkerAware ? l10n.text('noDrinkersConfigured') : l10n.text('invalidDrinkOrder'),
+                      );
+                      return;
+                    }
+                    _drinkCountController.clear();
+                    _drinkPriceController.clear();
+                    _customBeverageController.clear();
+                  },
                   roundMemo: provider.roundMemo,
                   onUpdateRoundMemo: provider.updateRoundMemo,
                   admissionFeeEnabled: provider.admissionPolicy.enabled,
@@ -267,77 +294,23 @@ class _HomeScreenState extends State<HomeScreen> {
                     }
                   },
                 ),
-                if (provider.isAlcoholMeeting) ...[
-                  const SizedBox(height: 16),
-                  DrinkOrderFormCard(
-                    countController: _drinkCountController,
-                    unitPriceController: _drinkPriceController,
-                    customBeverageController: _customBeverageController,
-                    people: provider.currentRoundChargeMembers,
-                    splitMembers:
-                        provider.mode == SettlementMode.drinkerAware ? provider.currentRoundDrinkers : provider.currentRoundChargeMembers,
-                    isDrinkerAware: provider.mode == SettlementMode.drinkerAware,
-                    selectedPayer: provider.selectedDrinkPayer,
-                    selectedBeverageType: provider.selectedBeverageType,
-                    onPayerChanged: provider.updateSelectedDrinkPayer,
-                    onBeverageTypeChanged: provider.updateSelectedBeverageType,
-                    onCustomBeverageChanged: provider.updateCustomBeverageName,
-                    onAddDrinkOrder: () {
-                      final quantity = int.tryParse(_drinkCountController.text);
-                      final unitPrice = parseAmount(_drinkPriceController.text);
-                      final requiresCustomName = isCustomBeverageType(provider.selectedBeverageType);
-
-                      if (quantity == null ||
-                          quantity <= 0 ||
-                          unitPrice == null ||
-                          unitPrice <= 0 ||
-                          (requiresCustomName && _customBeverageController.text.trim().isEmpty)) {
-                        _showMessage(l10n.text('invalidDrinkOrder'));
-                        return;
-                      }
-
-                      final added = provider.addDrinkOrder(quantity: quantity, unitPrice: unitPrice);
-
-                      if (!added) {
-                        final message =
-                            provider.mode == SettlementMode.drinkerAware && provider.currentRoundDrinkers.isEmpty
-                                ? l10n.text('noDrinkersConfigured')
-                                : l10n.text('invalidDrinkOrder');
-                        _showMessage(message);
-                        return;
-                      }
-
-                      _drinkCountController.clear();
-                      _drinkPriceController.clear();
-                      _customBeverageController.clear();
-                    },
-                  ),
-                ],
                 const SizedBox(height: 16),
                 CurrentEntriesCard(
                   expenses: provider.expenses,
                   drinkOrders: provider.drinkOrders,
                   includeDrinkOrders: provider.isAlcoholMeeting,
                   participationFeeByMember: provider.participationFeeByMember,
+                  roundChargedMembersByRound: provider.roundChargedMembersByRound,
+                  participationFeeAmount: provider.admissionPolicy.feeAmount,
                 ),
-                const SizedBox(height: 16),
-                Text(l10n.text('summarySectionTitle'), style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                BalanceSummaryCard(balances: provider.balances, people: provider.people, isAlcoholMeeting: provider.isAlcoholMeeting),
                 const SizedBox(height: 16),
                 AccountShareCard(
                   holderController: _holderController,
-                  bankController: _bankController,
+                  selectedBank: provider.accountInfo.bankName,
                   accountController: _accountController,
-                  onHolderChanged: (value) {
-                    provider.updateAccountInfo(holderName: value);
-                  },
-                  onBankChanged: (value) {
-                    provider.updateAccountInfo(bankName: value);
-                  },
-                  onAccountChanged: (value) {
-                    provider.updateAccountInfo(accountNumber: value);
-                  },
+                  onHolderChanged: (value) => provider.updateAccountInfo(holderName: value),
+                  onBankChanged: (value) => provider.updateAccountInfo(bankName: value),
+                  onAccountChanged: (value) => provider.updateAccountInfo(accountNumber: value),
                   onShare: () async {
                     if (!provider.accountInfo.isComplete) {
                       _showMessage(l10n.text('shareValidation'));
@@ -353,28 +326,22 @@ class _HomeScreenState extends State<HomeScreen> {
                       participationFeeByMember: provider.participationFeeByMember,
                       roundMembersByRound: provider.roundMembersByRound,
                       roundExemptMembersByRound: provider.roundExemptMembersByRound,
+                      roundChargedMembersByRound: provider.roundChargedMembersByRound,
                     );
                   },
                 ),
                 const SizedBox(height: 16),
                 SessionActionCard(
-                  onSaveAndReset: () async {
-                    final completed = await provider.completeSettlementAndReset();
-                    if (!completed) {
-                      _showMessage(l10n.text('nothingToSave'));
-                      return;
-                    }
-
-                    _showMessage(l10n.text('saveAndResetSuccess'));
-                  },
-                  onClearCurrent: () async {
+                  onDeleteAndExit: () async {
                     final cleared = await provider.clearCurrentSession();
                     if (!cleared) {
                       _showMessage(l10n.text('nothingToClear'));
                       return;
                     }
 
-                    _showMessage(l10n.text('clearCurrentSuccess'));
+                    if (context.mounted) {
+                      Navigator.of(context).pushReplacementNamed(MeetingSetupScreen.routeName);
+                    }
                   },
                 ),
                 const SizedBox(height: 16),
@@ -398,6 +365,7 @@ class _MetricTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
+        height: 72,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(18)),
         child: Column(
@@ -405,7 +373,16 @@ class _MetricTile extends StatelessWidget {
           children: [
             Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
             const SizedBox(height: 6),
-            Text(value, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(value, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ),
           ],
         ),
       ),

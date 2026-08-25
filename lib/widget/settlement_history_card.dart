@@ -32,6 +32,7 @@ class SettlementHistoryCard extends StatelessWidget {
                         roundMembersByRound: record.roundMembersByRound,
                         roundExemptMembersByRound: record.roundExemptMembersByRound,
                         roundMemoByRound: record.roundMemoByRound,
+                        roundChargedMembersByRound: record.roundChargedMembersByRound,
                       );
 
                       return Container(
@@ -73,6 +74,10 @@ class SettlementHistoryCard extends StatelessWidget {
                                       Text(l10n.format('roundDrinkAmountLabel', {'amount': formatCurrency(summary.drinkTotal)})),
                                       if (summary.exemptMembers.isNotEmpty)
                                         Text(l10n.format('roundExemptSummaryCompactLabel', {'members': summary.exemptMembers.join(', ')})),
+                                      if (summary.chargedMembers.isNotEmpty)
+                                        Text(
+                                          l10n.format('roundParticipationFeeSummaryLabel', {'members': summary.chargedMembers.join(', ')}),
+                                        ),
                                       if (summary.memo.isNotEmpty)
                                         Padding(
                                           padding: const EdgeInsets.only(top: 4),
