@@ -45,17 +45,7 @@ class DrinkOrderFormCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (people.isNotEmpty)
-            DropdownButtonFormField<String>(
-              value: selectedPayer.isEmpty ? null : selectedPayer,
-              decoration: InputDecoration(labelText: l10n.text('paidByLabel')),
-              items: people.map((person) => DropdownMenuItem<String>(value: person.name, child: Text(person.name))).toList(),
-              onChanged: (value) {
-                if (value != null) {
-                  onPayerChanged(value);
-                }
-              },
-            ),
+          Text('결제자: $selectedPayer (총무)', style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             value: selectedBeverageType,

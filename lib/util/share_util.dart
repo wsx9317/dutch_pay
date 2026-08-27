@@ -19,6 +19,8 @@ abstract final class ShareUtil {
     required Map<int, List<String>> roundMembersByRound,
     required Map<int, List<String>> roundExemptMembersByRound,
     required Map<int, List<String>> roundChargedMembersByRound,
+    required Map<String, double> balances,
+    required String organizerName,
   }) async {
     final roundSummaries = buildRoundSummaries(
       expenses: expenses,
@@ -36,10 +38,14 @@ abstract final class ShareUtil {
           ..writeln()
           ..writeln('[차수별 내역]');
 
-    if (roundSummaries.isEmpty) {
+    final shareRounds = roundSummaries.where((summary) {
+      final feePayers = roundChargedMembersByRound[summary.roundNumber] ?? const <String>[];
+      return summary.total > 0 || feePayers.isNotEmpty;
+    }).toList();
+    if (shareRounds.isEmpty) {
       buffer.writeln(localizations.text('noCurrentEntries'));
     } else {
-      for (final summary in roundSummaries) {
+      for (final summary in shareRounds) {
         buffer.writeln('- ${summary.roundNumber}차 · 총 ${formatCurrency(summary.total)}');
         buffer.writeln('  참석: ${summary.members.isEmpty ? '-' : summary.members.join(', ')}');
         final feePayers = roundChargedMembersByRound[summary.roundNumber] ?? const <String>[];
@@ -55,13 +61,15 @@ abstract final class ShareUtil {
       ..writeln()
           ..writeln('[정산 내용]');
 
-    if (settlements.isEmpty && participationFeeByMember.isEmpty) {
+    final payers = balances.entries
+        .where((entry) => entry.key != organizerName && entry.value < -0.01)
+        .toList()
+      ..sort((left, right) => left.key.compareTo(right.key));
+    if (payers.isEmpty) {
       buffer.writeln(localizations.text('shareEmptySettlement'));
     } else {
-      for (final settlement in settlements.where((item) => item.to == accountInfo.holderName)) {
-        buffer.writeln(
-          '- ${settlement.from} : ${formatCurrency(settlement.amount)}',
-        );
+      for (final payer in payers) {
+        buffer.writeln('- ${payer.key} : ${formatCurrency(-payer.value)}');
       }
     }
 

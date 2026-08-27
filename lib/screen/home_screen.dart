@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../common/app_colors.dart';
 import '../common/app_localizations.dart';
-import '../model/settlement_mode.dart';
 import '../provider/dutch_pay_provider.dart';
 import 'meeting_setup_screen.dart';
 import '../util/beverage_util.dart';
@@ -12,7 +11,6 @@ import '../util/share_util.dart';
 import '../widget/account_share_card.dart';
 import '../widget/balance_summary_card.dart';
 import '../widget/current_entries_card.dart';
-import '../widget/drink_order_form_card.dart';
 import '../widget/people_section_card.dart';
 import '../widget/round_section_card.dart';
 import '../widget/session_action_card.dart';
@@ -197,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onToggleMemberDrinker: provider.toggleMemberDrinker,
                   onRenameMember: (oldName, newName) {
                     final changed = provider.renameMember(oldName, newName);
-                    if (!changed) _showMessage('이름이 비어 있거나 이미 사용 중입니다.');
+                    if (!changed) _showMessage(l10n.text('emptyOrDuplicateName'));
                     return changed;
                   },
                 ),
@@ -250,8 +248,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   drinkOrders: provider.drinkOrders,
                   includeDrinkOrders: provider.isAlcoholMeeting,
                   roundMemberCandidates: provider.roundMemberCandidates,
-                  onUpdateExpense: (expense, amount, participants) {
-                    final updated = provider.updateExpense(expense, amount: amount, participants: participants);
+                  onUpdateExpense: (expense, title, amount, participants) {
+                    final updated = provider.updateExpense(expense, title: title, amount: amount, participants: participants);
                     _showMessage(updated ? l10n.text('entryUpdated') : l10n.text('invalidAmount'));
                   },
                   onUpdateDrinkOrder: (order, quantity, unitPrice, participants) {
@@ -271,53 +269,35 @@ class _HomeScreenState extends State<HomeScreen> {
                       _showMessage(l10n.text('selectAtLeastOneRoundMember'));
                     }
                   },
+                  organizerName: provider.organizerName,
+                  drinkCountController: _drinkCountController,
+                  drinkPriceController: _drinkPriceController,
+                  customBeverageController: _customBeverageController,
+                  selectedBeverageType: provider.selectedBeverageType,
+                  onBeverageTypeChanged: provider.updateSelectedBeverageType,
+                  onCustomBeverageChanged: provider.updateCustomBeverageName,
+                  onAddDrinkOrder: () {
+                    final quantity = int.tryParse(_drinkCountController.text);
+                    final unitPrice = parseAmount(_drinkPriceController.text);
+                    final requiresCustomName = isCustomBeverageType(provider.selectedBeverageType);
+                    if (quantity == null ||
+                        quantity <= 0 ||
+                        unitPrice == null ||
+                        unitPrice <= 0 ||
+                        (requiresCustomName && _customBeverageController.text.trim().isEmpty)) {
+                      _showMessage(l10n.text('invalidDrinkOrder'));
+                      return;
+                    }
+                    if (!provider.addDrinkOrder(quantity: quantity, unitPrice: unitPrice)) {
+                      _showMessage(l10n.text('noDrinkersConfigured'));
+                      return;
+                    }
+                    _drinkCountController.clear();
+                    _drinkPriceController.clear();
+                    _customBeverageController.clear();
+                  },
+                  onDeleteDrinkOrder: provider.deleteDrinkOrder,
                 ),
-                if (provider.isAlcoholMeeting) ...[
-                  const SizedBox(height: 16),
-                  DrinkOrderFormCard(
-                    countController: _drinkCountController,
-                    unitPriceController: _drinkPriceController,
-                    customBeverageController: _customBeverageController,
-                    people: provider.currentRoundChargeMembers,
-                    splitMembers:
-                        provider.mode == SettlementMode.drinkerAware ? provider.currentRoundDrinkers : provider.currentRoundChargeMembers,
-                    isDrinkerAware: provider.mode == SettlementMode.drinkerAware,
-                    selectedPayer: provider.selectedDrinkPayer,
-                    selectedBeverageType: provider.selectedBeverageType,
-                    onPayerChanged: provider.updateSelectedDrinkPayer,
-                    onBeverageTypeChanged: provider.updateSelectedBeverageType,
-                    onCustomBeverageChanged: provider.updateCustomBeverageName,
-                    onAddDrinkOrder: () {
-                      final quantity = int.tryParse(_drinkCountController.text);
-                      final unitPrice = parseAmount(_drinkPriceController.text);
-                      final requiresCustomName = isCustomBeverageType(provider.selectedBeverageType);
-
-                      if (quantity == null ||
-                          quantity <= 0 ||
-                          unitPrice == null ||
-                          unitPrice <= 0 ||
-                          (requiresCustomName && _customBeverageController.text.trim().isEmpty)) {
-                        _showMessage(l10n.text('invalidDrinkOrder'));
-                        return;
-                      }
-
-                      final added = provider.addDrinkOrder(quantity: quantity, unitPrice: unitPrice);
-
-                      if (!added) {
-                        final message =
-                            provider.mode == SettlementMode.drinkerAware && provider.currentRoundDrinkers.isEmpty
-                                ? l10n.text('noDrinkersConfigured')
-                                : l10n.text('invalidDrinkOrder');
-                        _showMessage(message);
-                        return;
-                      }
-
-                      _drinkCountController.clear();
-                      _drinkPriceController.clear();
-                      _customBeverageController.clear();
-                    },
-                  ),
-                ],
                 const SizedBox(height: 16),
                 CurrentEntriesCard(
                   expenses: provider.expenses,
@@ -359,6 +339,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       roundMembersByRound: provider.roundMembersByRound,
                       roundExemptMembersByRound: provider.roundExemptMembersByRound,
                       roundChargedMembersByRound: provider.roundChargedMembersByRound,
+                      balances: provider.balances,
+                      organizerName: provider.organizerName,
                     );
                   },
                 ),
@@ -376,14 +358,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   onClearCurrent: () async {
                     final confirmed = await showDialog<bool>(
                       context: context,
-                      builder: (dialogContext) => AlertDialog(
-                        title: const Text('이 모임을 삭제하고 나갈까요?'),
-                        content: const Text('참석자, 차수별 내역, 술 목록, 정산 정보가 모두 삭제되며 복구할 수 없습니다.'),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('취소')),
-                          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('삭제 후 나가기')),
-                        ],
-                      ),
+                      builder:
+                          (dialogContext) => AlertDialog(
+                            title: Text(l10n.text('deleteAndExitTitle')),
+                            content: Text(l10n.text('deleteAndExitContent')),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(l10n.text('cancelButton'))),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(dialogContext, true),
+                                child: Text(l10n.text('deleteAndExitButton')),
+                              ),
+                            ],
+                          ),
                     );
                     if (confirmed != true) return;
                     final cleared = await provider.clearCurrentSession();

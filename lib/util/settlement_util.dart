@@ -124,7 +124,23 @@ Map<String, double> applyAdmissionPolicyPerRound({
   required Map<int, List<String>> roundChargedMembersByRound,
   required String organizerName,
 }) {
-  final balances = calculateBalances(expenses, memberNames);
+  // A person marked as fee-only must never remain in a round's 1/N split,
+  // including old entries created before that option was selected.
+  final feeOnlyAdjustedExpenses = expenses
+      .map(
+        (expense) => Expense(
+          title: expense.title,
+          payer: expense.payer,
+          amount: expense.amount,
+          participants: expense.participants
+              .where((member) => !(roundChargedMembersByRound[expense.roundNumber] ?? const <String>[]).contains(member))
+              .toList(),
+          roundNumber: expense.roundNumber,
+        ),
+      )
+      .where((expense) => expense.participants.isNotEmpty)
+      .toList();
+  final balances = calculateBalances(feeOnlyAdjustedExpenses, memberNames);
 
   if (!policy.enabled || policy.feeAmount <= 0 || !memberNames.contains(organizerName)) {
     return balances;

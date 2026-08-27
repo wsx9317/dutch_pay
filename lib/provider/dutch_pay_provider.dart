@@ -256,6 +256,7 @@ class DutchPayProvider extends ChangeNotifier {
       nextMembers.remove(name);
     } else {
       nextMembers.add(name);
+      _currentRoundChargedMembers = {..._currentRoundChargedMembers}..remove(name);
     }
 
     _currentRoundMembers = nextMembers;
@@ -290,15 +291,23 @@ class DutchPayProvider extends ChangeNotifier {
   }
 
   bool toggleCurrentRoundChargedMember(String name) {
-    if (!_currentRoundMembers.contains(name)) {
+    if (!_people.any((member) => member.name == name)) {
       return false;
     }
 
     final nextChargedMembers = {..._currentRoundChargedMembers};
     if (nextChargedMembers.contains(name)) {
       nextChargedMembers.remove(name);
+      _currentRoundMembers = {..._currentRoundMembers, name};
     } else {
+      // A participation-fee-only member does not share food or alcohol for
+      // this round. Keep at least one normal attendee in the round.
+      if (!_currentRoundMembers.contains(name) || _currentRoundMembers.length <= 1) {
+        return false;
+      }
       nextChargedMembers.add(name);
+      _currentRoundMembers = {..._currentRoundMembers}..remove(name);
+      _currentRoundExemptMembers = {..._currentRoundExemptMembers}..remove(name);
     }
 
     _currentRoundChargedMembers = nextChargedMembers;
@@ -336,7 +345,7 @@ class DutchPayProvider extends ChangeNotifier {
     };
     _roundChargedMembersByRound = {
       ..._roundChargedMembersByRound,
-      round: {...(_roundChargedMembersByRound[round] ?? const <String>{})}..removeWhere((member) => !members.contains(member)),
+      round: {...(_roundChargedMembersByRound[round] ?? const <String>{})},
     };
     _resyncRoundParticipants(round);
     _notifyAndPersist();
@@ -374,19 +383,28 @@ class DutchPayProvider extends ChangeNotifier {
       return toggleCurrentRoundChargedMember(name);
     }
 
-    final members = _roundMembersByRound[round] ?? const <String>{};
-    if (!members.contains(name)) {
+    if (!_people.any((member) => member.name == name)) {
       return false;
     }
 
+    final members = {...(_roundMembersByRound[round] ?? const <String>{})};
     final chargedMembers = {...(_roundChargedMembersByRound[round] ?? const <String>{})};
     if (chargedMembers.contains(name)) {
       chargedMembers.remove(name);
+      members.add(name);
     } else {
+      if (!members.contains(name) || members.length <= 1) return false;
       chargedMembers.add(name);
+      members.remove(name);
     }
 
+    _roundMembersByRound = {..._roundMembersByRound, round: members};
+    _roundExemptMembersByRound = {
+      ..._roundExemptMembersByRound,
+      round: {...(_roundExemptMembersByRound[round] ?? const <String>{})}..remove(name),
+    };
     _roundChargedMembersByRound = {..._roundChargedMembersByRound, round: chargedMembers};
+    _resyncRoundParticipants(round);
     _notifyAndPersist();
     return true;
   }
@@ -504,17 +522,38 @@ class DutchPayProvider extends ChangeNotifier {
       return false;
     }
 
-    _drinkOrders = [
-      ..._drinkOrders,
-      DrinkOrder(
-        beverageType: beverageName,
-        quantity: quantity,
-        unitPrice: unitPrice,
-        payer: _selectedDrinkPayer,
+    final existingIndex = _drinkOrders.indexWhere(
+      (order) =>
+          order.roundNumber == _currentRoundNumber &&
+          order.beverageType == beverageName &&
+          order.unitPrice == unitPrice,
+    );
+    final payer = _organizerName.isNotEmpty ? _organizerName : _selectedDrinkPayer;
+    if (existingIndex >= 0) {
+      final existing = _drinkOrders[existingIndex];
+      final updated = [..._drinkOrders];
+      updated[existingIndex] = DrinkOrder(
+        beverageType: existing.beverageType,
+        quantity: existing.quantity + quantity,
+        unitPrice: existing.unitPrice,
+        payer: payer,
         participants: participants,
-        roundNumber: _currentRoundNumber,
-      ),
-    ];
+        roundNumber: existing.roundNumber,
+      );
+      _drinkOrders = updated;
+    } else {
+      _drinkOrders = [
+        ..._drinkOrders,
+        DrinkOrder(
+          beverageType: beverageName,
+          quantity: quantity,
+          unitPrice: unitPrice,
+          payer: payer,
+          participants: participants,
+          roundNumber: _currentRoundNumber,
+        ),
+      ];
+    }
     if (_selectedBeverageType == 'custom') {
       _customBeverageName = '';
     }
@@ -522,17 +561,18 @@ class DutchPayProvider extends ChangeNotifier {
     return true;
   }
 
-  bool updateExpense(Expense original, {required double amount, required List<String> participants}) {
+  bool updateExpense(Expense original, {required String title, required double amount, required List<String> participants}) {
     final index = _expenses.indexOf(original);
     final normalizedParticipants = participants.toSet().where(memberNames.toSet().contains).toList()..sort();
+    final normalizedTitle = title.trim();
 
-    if (index < 0 || amount <= 0 || normalizedParticipants.isEmpty) {
+    if (index < 0 || normalizedTitle.isEmpty || amount <= 0 || normalizedParticipants.isEmpty) {
       return false;
     }
 
     final updated = [..._expenses];
     updated[index] = Expense(
-      title: original.title,
+      title: normalizedTitle,
       payer: original.payer,
       amount: amount,
       participants: normalizedParticipants,
@@ -556,10 +596,19 @@ class DutchPayProvider extends ChangeNotifier {
       beverageType: original.beverageType,
       quantity: quantity,
       unitPrice: unitPrice,
-      payer: original.payer,
+      payer: _organizerName.isNotEmpty ? _organizerName : original.payer,
       participants: normalizedParticipants,
       roundNumber: original.roundNumber,
     );
+    _drinkOrders = updated;
+    _notifyAndPersist();
+    return true;
+  }
+
+  bool deleteDrinkOrder(DrinkOrder original) {
+    final index = _drinkOrders.indexOf(original);
+    if (index < 0) return false;
+    final updated = [..._drinkOrders]..removeAt(index);
     _drinkOrders = updated;
     _notifyAndPersist();
     return true;
@@ -576,7 +625,12 @@ class DutchPayProvider extends ChangeNotifier {
   }
 
   void updateAccountInfo({String? holderName, String? bankName, String? accountNumber}) {
-    _accountInfo = _accountInfo.copyWith(holderName: holderName, bankName: bankName, accountNumber: accountNumber);
+    final digitsOnlyAccountNumber = accountNumber?.replaceAll(RegExp(r'[^0-9]'), '');
+    _accountInfo = _accountInfo.copyWith(
+      holderName: holderName,
+      bankName: bankName,
+      accountNumber: digitsOnlyAccountNumber,
+    );
     _notifyAndPersist();
   }
 
@@ -793,7 +847,7 @@ class DutchPayProvider extends ChangeNotifier {
       ..._currentRoundExemptMembers.where((member) => validNames.contains(member) && _currentRoundMembers.contains(member)),
     };
     _currentRoundChargedMembers = {
-      ..._currentRoundChargedMembers.where((member) => validNames.contains(member) && _currentRoundMembers.contains(member)),
+      ..._currentRoundChargedMembers.where(validNames.contains),
     };
     _roundMembersByRound = _roundMembersByRound.map((round, members) => MapEntry(round, members.where(validNames.contains).toSet()));
     _roundExemptMembersByRound = _roundExemptMembersByRound.map(
@@ -806,13 +860,7 @@ class DutchPayProvider extends ChangeNotifier {
       ),
     );
     _roundChargedMembersByRound = _roundChargedMembersByRound.map(
-      (round, members) => MapEntry(
-        round,
-        members.where((member) {
-          final roundMembers = _roundMembersByRound[round] ?? const <String>{};
-          return validNames.contains(member) && roundMembers.contains(member);
-        }).toSet(),
-      ),
+      (round, members) => MapEntry(round, members.where(validNames.contains).toSet()),
     );
 
     if (validNames.isNotEmpty) {

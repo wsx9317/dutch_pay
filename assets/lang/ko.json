@@ -128,8 +128,15 @@
   "participantsLabel": "정산 대상 인원",
   "saveButton": "저장",
   "cancelButton": "취소",
+  "deleteAndExitTitle": "이 모임을 삭제하고 나갈까요?",
+  "deleteAndExitContent": "참석자, 차수별 내역, 술 목록, 정산 정보가 모두 삭제되며 복구할 수 없습니다.",
+  "deleteAndExitButton": "삭제 후 나가기",
   "entryUpdated": "수정했어요.",
   "roundMemoLabel": "차수 메모",
   "roundMemoHint": "이 차수에 대한 메모를 남겨보세요.",
-  "roundMemoSummaryLabel": "메모: {memo}"
+  "roundMemoSummaryLabel": "메모: {memo}",
+  "emptyOrDuplicateName": "이름이 비어 있거나 이미 사용 중입니다.",
+  "selectBankTitle": "은행 선택",
+  "doneButton": "완료",
+  "editMemberTitle": "멤버 이름 수정"
 }

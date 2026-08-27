@@ -128,8 +128,15 @@
   "participantsLabel": "Split with",
   "saveButton": "Save",
   "cancelButton": "Cancel",
+  "deleteAndExitTitle": "Delete and exit this gathering?",
+  "deleteAndExitContent": "All attendees, round details, drink orders, and settlement information will be deleted and cannot be recovered.",
+  "deleteAndExitButton": "Delete and exit",
   "entryUpdated": "Updated.",
   "roundMemoLabel": "Round memo",
   "roundMemoHint": "Leave a note about this round.",
-  "roundMemoSummaryLabel": "Memo: {memo}"
+  "roundMemoSummaryLabel": "Memo: {memo}",
+  "emptyOrDuplicateName": "Name is empty or already in use.",
+  "selectBankTitle": "Select bank",
+  "doneButton": "Done",
+  "editMemberTitle": "Edit member name"
 }

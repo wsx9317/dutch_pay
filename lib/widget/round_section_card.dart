@@ -6,6 +6,7 @@ import '../model/expense.dart';
 import '../model/member.dart';
 import '../util/beverage_util.dart';
 import '../util/currency_util.dart';
+import 'drink_order_form_card.dart';
 import 'section_card.dart';
 
 class RoundSectionCard extends StatefulWidget {
@@ -31,6 +32,15 @@ class RoundSectionCard extends StatefulWidget {
     required this.feeAmount,
     required this.roundChargedMembersByRound,
     required this.onToggleChargedMember,
+    required this.organizerName,
+    required this.drinkCountController,
+    required this.drinkPriceController,
+    required this.customBeverageController,
+    required this.selectedBeverageType,
+    required this.onBeverageTypeChanged,
+    required this.onCustomBeverageChanged,
+    required this.onAddDrinkOrder,
+    required this.onDeleteDrinkOrder,
     super.key,
   });
 
@@ -45,7 +55,7 @@ class RoundSectionCard extends StatefulWidget {
   final List<DrinkOrder> drinkOrders;
   final bool includeDrinkOrders;
   final List<String> Function(int roundNumber) roundMemberCandidates;
-  final void Function(Expense original, double amount, List<String> participants) onUpdateExpense;
+  final void Function(Expense original, String title, double amount, List<String> participants) onUpdateExpense;
   final void Function(DrinkOrder original, int quantity, double unitPrice, List<String> participants) onUpdateDrinkOrder;
   final TextEditingController expenseTitleController;
   final TextEditingController amountController;
@@ -55,6 +65,15 @@ class RoundSectionCard extends StatefulWidget {
   final double feeAmount;
   final Map<int, List<String>> roundChargedMembersByRound;
   final void Function(int round, String name) onToggleChargedMember;
+  final String organizerName;
+  final TextEditingController drinkCountController;
+  final TextEditingController drinkPriceController;
+  final TextEditingController customBeverageController;
+  final String selectedBeverageType;
+  final ValueChanged<String> onBeverageTypeChanged;
+  final ValueChanged<String> onCustomBeverageChanged;
+  final VoidCallback onAddDrinkOrder;
+  final ValueChanged<DrinkOrder> onDeleteDrinkOrder;
 
   @override
   State<RoundSectionCard> createState() => _RoundSectionCardState();
@@ -187,18 +206,13 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
               ),
               if (widget.admissionFeeEnabled) ...[
                 const SizedBox(height: 12),
-                Text(
-                  l10n.format('chargedMembersRoundLabel', {
-                    'round': l10n.format('roundLabel', {'round': round.toString()}),
-                  }),
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
+                const Text('참가비만 낼 사람', style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children:
-                      roundMembers.map((member) {
+                      widget.people.map((member) {
                         final isCharged = chargedMembers.any((charged) => charged.name == member.name);
                         return FilterChip(
                           selected: isCharged,
@@ -224,6 +238,9 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
   }
 
   List<Widget> _buildCurrentRoundEntryFields(AppLocalizations l10n) {
+    final currentOrders = widget.includeDrinkOrders
+        ? widget.drinkOrders.where((order) => order.roundNumber == widget.roundNumber).toList()
+        : const <DrinkOrder>[];
     return [
       Text(l10n.text('sharedExpenseTitle'), style: const TextStyle(fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
@@ -235,6 +252,47 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
         inputFormatters: const [ThousandsSeparatorInputFormatter()],
         decoration: InputDecoration(labelText: l10n.text('amountLabel')),
       ),
+      if (widget.includeDrinkOrders) ...[
+        const SizedBox(height: 20),
+        Text('술 주문', style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        DrinkOrderFormCard(
+          countController: widget.drinkCountController,
+          unitPriceController: widget.drinkPriceController,
+          customBeverageController: widget.customBeverageController,
+          people: widget.people,
+          splitMembers: widget.people
+              .where((member) =>
+                  member.isDrinker &&
+                  (widget.roundMembersByRound[widget.roundNumber] ?? const <String>[]).contains(member.name) &&
+                  !(widget.roundExemptMembersByRound[widget.roundNumber] ?? const <String>[]).contains(member.name))
+              .toList(),
+          isDrinkerAware: true,
+          selectedPayer: widget.organizerName,
+          selectedBeverageType: widget.selectedBeverageType,
+          onPayerChanged: (_) {},
+          onBeverageTypeChanged: widget.onBeverageTypeChanged,
+          onCustomBeverageChanged: widget.onCustomBeverageChanged,
+          onAddDrinkOrder: widget.onAddDrinkOrder,
+        ),
+        const SizedBox(height: 8),
+        Text('술 주문 이력', style: const TextStyle(fontWeight: FontWeight.w700)),
+        if (currentOrders.isEmpty)
+          const Padding(padding: EdgeInsets.only(top: 8), child: Text('등록한 술 주문이 없습니다.'))
+        else
+          ...currentOrders.map((order) => ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.liquor_rounded),
+            title: Text('${beverageTypeLabel(l10n, order.beverageType)} · ${order.quantity}병'),
+            subtitle: Text('${formatCurrency(order.unitPrice)} × ${order.quantity} = ${formatCurrency(order.totalPrice)}'),
+            trailing: IconButton(
+              tooltip: '삭제',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () => widget.onDeleteDrinkOrder(order),
+            ),
+            onTap: () => _showEditDrinkOrderDialog(l10n, order, widget.roundMemberCandidates(widget.roundNumber)),
+          )),
+      ],
       const SizedBox(height: 16),
       Align(
         alignment: Alignment.centerRight,
@@ -290,7 +348,21 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
           leading: const Icon(Icons.liquor_rounded),
           title: Text(beverageTypeLabel(l10n, order.beverageType)),
           subtitle: Text('${order.payer} · ${formatCurrency(order.totalPrice)}'),
-          trailing: const Icon(Icons.edit_rounded),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: '수정',
+                icon: const Icon(Icons.edit_rounded),
+                onPressed: () => _showEditDrinkOrderDialog(l10n, order, candidates),
+              ),
+              IconButton(
+                tooltip: '삭제',
+                icon: const Icon(Icons.delete_outline_rounded),
+                onPressed: () => widget.onDeleteDrinkOrder(order),
+              ),
+            ],
+          ),
           onTap: () => _showEditDrinkOrderDialog(l10n, order, candidates),
         ),
       ),
@@ -304,7 +376,7 @@ class _RoundSectionCardState extends State<RoundSectionCard> {
         return _ExpenseEditDialog(
           expense: expense,
           candidates: candidates,
-          onSave: (amount, participants) => widget.onUpdateExpense(expense, amount, participants),
+          onSave: (title, amount, participants) => widget.onUpdateExpense(expense, title, amount, participants),
         );
       },
     );
@@ -330,18 +402,20 @@ class _ExpenseEditDialog extends StatefulWidget {
 
   final Expense expense;
   final List<String> candidates;
-  final void Function(double amount, List<String> participants) onSave;
+  final void Function(String title, double amount, List<String> participants) onSave;
 
   @override
   State<_ExpenseEditDialog> createState() => _ExpenseEditDialogState();
 }
 
 class _ExpenseEditDialogState extends State<_ExpenseEditDialog> {
+  late final TextEditingController _titleController = TextEditingController(text: widget.expense.title);
   late final TextEditingController _amountController = TextEditingController(text: formatAmount(widget.expense.amount));
   late final Set<String> _selectedParticipants = {...widget.expense.participants};
 
   @override
   void dispose() {
+    _titleController.dispose();
     _amountController.dispose();
     super.dispose();
   }
@@ -358,6 +432,11 @@ class _ExpenseEditDialogState extends State<_ExpenseEditDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(widget.expense.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(labelText: '비용 제목'),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _amountController,
@@ -397,11 +476,12 @@ class _ExpenseEditDialogState extends State<_ExpenseEditDialog> {
         FilledButton(
           onPressed: () {
             final amount = parseAmount(_amountController.text);
-            if (amount == null || amount <= 0 || _selectedParticipants.isEmpty) {
+            final title = _titleController.text.trim();
+            if (title.isEmpty || amount == null || amount <= 0 || _selectedParticipants.isEmpty) {
               return;
             }
 
-            widget.onSave(amount, _selectedParticipants.toList());
+            widget.onSave(title, amount, _selectedParticipants.toList());
             Navigator.of(context).pop();
           },
           child: Text(l10n.text('saveButton')),

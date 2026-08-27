@@ -1,38 +1,45 @@
 import 'package:flutter/services.dart';
 
-// KRW has no minor currency unit, so settlement amounts are rounded to whole won.
-double roundCurrency(double value) {
-  return value.roundToDouble();
+double? parseAmount(String value) {
+  final normalized = value.replaceAll(',', '').trim();
+  if (normalized.isEmpty) return null;
+  return double.tryParse(normalized);
 }
 
-String formatAmount(double amount) {
-  final absolute = amount.abs();
-  final numeric = absolute == absolute.truncateToDouble() ? absolute.toStringAsFixed(0) : absolute.toStringAsFixed(2);
-  final parts = numeric.split('.');
-  final integer = parts.first.replaceAllMapped(RegExp(r'(?=(\d{3})+(?!\d))'), (_) => ',');
-  return parts.length == 1 ? integer : '$integer.${parts.last}';
+String formatAmount(num value) {
+  final rounded = value.round();
+  return _groupDigits(rounded.abs().toString(), negative: rounded < 0);
 }
 
-double? parseAmount(String value) => double.tryParse(value.replaceAll(',', '').trim());
+String formatCurrency(num value) => '₩${formatAmount(value)}';
 
-String formatCurrency(double amount) {
-  return '₩${formatAmount(amount)}';
+/// Settlement amounts are always whole Korean won.
+double roundCurrency(num value) => value.roundToDouble();
+
+String _groupDigits(String digits, {bool negative = false}) {
+  final buffer = StringBuffer(negative ? '-' : '');
+  for (var index = 0; index < digits.length; index++) {
+    if (index > 0 && (digits.length - index) % 3 == 0) buffer.write(',');
+    buffer.write(digits[index]);
+  }
+  return buffer.toString();
 }
 
+/// Formats a Korean-won amount while typing.  It removes existing separators
+/// before grouping, so `400000` is always `400,000` — never `,400,000`.
 class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   const ThousandsSeparatorInputFormatter();
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final unformatted = newValue.text.replaceAll(',', '');
-    if (!RegExp(r'^\d*\.?\d{0,2}$').hasMatch(unformatted)) {
-      return oldValue;
-    }
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return const TextEditingValue();
 
-    final parts = unformatted.split('.');
-    final integer = parts.first.replaceFirst(RegExp(r'^0+(?=\d)'), '');
-    final formattedInteger = integer.replaceAllMapped(RegExp(r'(?=(\d{3})+(?!\d))'), (_) => ',');
-    final formatted = parts.length == 1 ? formattedInteger : '$formattedInteger.${parts.last}';
-    return TextEditingValue(text: formatted, selection: TextSelection.collapsed(offset: formatted.length));
+    final normalized = digits.replaceFirst(RegExp(r'^0+(?=.)'), '');
+    final formatted = _groupDigits(normalized);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
   }
 }
