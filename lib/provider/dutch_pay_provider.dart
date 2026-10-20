@@ -22,6 +22,7 @@ class DutchPayProvider extends ChangeNotifier {
 
   final Future<SharedPreferences> _preferencesFuture;
   late final Future<void> _initialization;
+  Future<void> _pendingPersistence = Future.value();
 
   SettlementMode _mode = SettlementMode.equal;
   List<Member> _people = const [];
@@ -49,6 +50,7 @@ class DutchPayProvider extends ChangeNotifier {
   String _organizerName = '';
 
   Future<void> get ready => _initialization;
+  Future<void> persistNow() => _queuePersist(reportErrors: false, swallowErrors: false);
   bool get isReady => _isReady;
   SettlementMode get mode => _mode;
   List<Member> get people => List.unmodifiable(_people);
@@ -700,7 +702,7 @@ class DutchPayProvider extends ChangeNotifier {
     _history = [record, ..._history];
     _resetCurrentDraft();
     notifyListeners();
-    await _persist();
+    await persistNow();
     return true;
   }
 
@@ -716,7 +718,7 @@ class DutchPayProvider extends ChangeNotifier {
 
     _resetCurrentDraft();
     notifyListeners();
-    await _persist();
+    await persistNow();
     return true;
   }
 
@@ -730,7 +732,7 @@ class DutchPayProvider extends ChangeNotifier {
     if (draft != null) {
       _applyDraft(draft);
     } else {
-      await _persist();
+      await persistNow();
     }
 
     _isReady = true;
@@ -739,7 +741,31 @@ class DutchPayProvider extends ChangeNotifier {
 
   void _notifyAndPersist() {
     notifyListeners();
-    unawaited(_persist());
+    unawaited(_queuePersist(reportErrors: true, swallowErrors: true));
+  }
+
+  Future<void> _queuePersist({
+    required bool reportErrors,
+    required bool swallowErrors,
+  }) {
+    final nextPersistence = _pendingPersistence.then<void>((_) => _persist());
+    _pendingPersistence = nextPersistence.catchError((Object error, StackTrace stackTrace) {
+      if (reportErrors) {
+        _reportPersistError(error, stackTrace);
+      }
+    });
+    return swallowErrors ? _pendingPersistence : nextPersistence;
+  }
+
+  void _reportPersistError(Object error, StackTrace stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'dutch_pay',
+        context: ErrorDescription('while persisting the current settlement draft'),
+      ),
+    );
   }
 
   Future<void> _persist() async {

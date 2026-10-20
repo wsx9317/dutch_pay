@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -25,7 +27,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final TextEditingController _personController;
   late final TextEditingController _expenseTitleController;
   late final TextEditingController _amountController;
@@ -40,6 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _personController = TextEditingController();
     _expenseTitleController = TextEditingController();
     _amountController = TextEditingController();
@@ -53,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _personController.dispose();
     _expenseTitleController.dispose();
     _amountController.dispose();
@@ -63,6 +67,24 @@ class _HomeScreenState extends State<HomeScreen> {
     _bankController.dispose();
     _accountController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted) {
+      return;
+    }
+
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        unawaited(context.read<DutchPayProvider>().persistNow());
+        break;
+      case AppLifecycleState.resumed:
+        break;
+    }
   }
 
   void _showMessage(String message) {

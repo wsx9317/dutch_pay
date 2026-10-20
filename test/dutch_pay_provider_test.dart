@@ -372,5 +372,45 @@ void main() {
       expect(restored.history, hasLength(1));
       expect(restored.people, isEmpty);
     });
+
+    test('restores the latest in-progress draft after interruption', () async {
+      final provider = DutchPayProvider();
+      await provider.ready;
+
+      await provider.clearCurrentSession();
+      provider.updateAlcoholMeeting(true);
+      provider.updateMode(SettlementMode.drinkerAware);
+      provider.addPerson('Alice', isDrinker: true);
+      provider.addPerson('Bob', isDrinker: false);
+      provider.toggleCurrentRoundExemptMember('Bob');
+      provider.updateSelectedPayer('Alice');
+      provider.addExpense(title: '안주', amount: 20000);
+      provider.moveToNextRound();
+      provider.updateAccountInfo(
+        holderName: 'Alice',
+        bankName: 'Kakao',
+        accountNumber: '123-456',
+      );
+
+      await provider.persistNow();
+
+      final restored = DutchPayProvider();
+      await restored.ready;
+
+      expect(restored.isAlcoholMeeting, isTrue);
+      expect(restored.mode, SettlementMode.drinkerAware);
+      expect(restored.people.map((member) => member.name).toList(), [
+        'Alice',
+        'Bob',
+      ]);
+      expect(restored.expenses.single.title, '안주');
+      expect(restored.expenses.single.participants, ['Alice']);
+      expect(restored.currentRoundNumber, 2);
+      expect(
+        restored.currentRoundExemptMembers.map((member) => member.name).toList(),
+        ['Bob'],
+      );
+      expect(restored.accountInfo.holderName, 'Alice');
+    });
   });
 }
